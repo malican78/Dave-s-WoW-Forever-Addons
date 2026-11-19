@@ -1,0 +1,11 @@
+## Interface: 120107, 120105, 120100, 110207, 110205, 110200, 110100, 110007, 110005, 110002, 50504, 40402, 30404, 20506, 16001, 11509, 11506
+## Interface-Mainline: 120105
+## Interface-Classic: 11509
+## Title: Dave's Notes
+## Notes: Lightweight multi-window notepad and journal.
+## Author: Dave
+## Version: 1.0.0
+## SavedVariables: DavesNotesDB
+## IconTexture: Interface\AddOns\DavesNotes\icon.png
+
+DavesNotes.lua

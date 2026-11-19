@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dave's Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css">
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="app-layout">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-logo">
+                <span class="logo-icon">✧</span> Dave's Wallet
+            </div>
+            <nav class="sidebar-nav">
+                <a href="#" class="nav-item active" id="nav-dashboard"><span class="icon">⊞</span> Dashboard</a>
+                <a href="#" class="nav-item" id="nav-ledger"><span class="icon">📓</span> Session Ledger</a>
+                <a href="#" class="nav-item" id="nav-map"><span class="icon">📜</span> Gathering List</a>
+                <a href="#" class="nav-item" id="set-goal-nav-btn"><span class="icon">🎯</span> Set Goal</a>
+            </nav>
+            
+            <div class="spending-limit-card">
+                <div class="illustration">🧙‍♂️</div>
+                <div class="limit-text">Savings Goal:</div>
+                <div class="limit-amount" id="goal-amount-display">1,000,000g</div>
+                <div class="progress-bar">
+                    <div class="progress" id="goal-progress" style="width: 15%"></div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="top-header">
+                <h1 id="page-title">Dashboard</h1>
+                <div class="user-profile">
+                    <select id="character-selector" class="character-select">
+                        <option value="">Loading...</option>
+                    </select>
+                    <button id="settings-btn" class="icon-btn">⚙</button>
+                </div>
+            </header>
+
+            <!-- Dashboard View -->
+            <div id="view-dashboard" class="view-section active">
+                <div class="dashboard-grid">
+                <!-- Profile Stats Card -->
+                <div class="card profile-stats-card fade-in" style="animation-delay: 0.1s;">
+                    <div class="profile-info">
+                        <div class="avatar-large" id="edit-profile-trigger" style="cursor: pointer; position: relative;" title="Edit Profile">
+                            <img id="profile-avatar-img" src="https://api.dicebear.com/7.x/avataaars/svg?seed=Dave&backgroundColor=c0aede" alt="Dave" style="width:100%; height:100%; border-radius:50%; object-fit: cover;">
+                            <div class="edit-overlay" style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); border-radius: 50%; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.2s;">
+                                <span style="font-size: 1.5rem;">✏️</span>
+                            </div>
+                        </div>
+                        <div class="profile-name">
+                            <h2 id="profile-name-text">Dave The Farmer</h2>
+                            <span class="subtitle">WoW Classic</span>
+                        </div>
+                    </div>
+                    <div class="stats-mini-grid">
+                        <div class="stat-box">
+                            <div class="stat-label">Current Wealth</div>
+                            <div class="stat-value" id="current-gold">...</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="stat-label">Net Profit</div>
+                            <div class="stat-value" id="net-profit">...</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Graph Card -->
+                <div class="card graph-card fade-in" style="animation-delay: 0.2s;">
+                    <div class="card-header">
+                        <h3>Wealth Over Time</h3>
+                    </div>
+                    <div class="chart-container" style="position: relative; height: 100%; width: 100%; min-height: 250px;">
+                        <canvas id="wealth-chart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Best & Avg Stats -->
+                <div class="card stats-row fade-in" style="animation-delay: 0.3s;">
+                     <div class="stat-item">
+                        <div class="icon-box" style="background: rgba(46, 234, 130, 0.1); color: var(--positive);">★</div>
+                        <div>
+                            <div class="stat-label">Best Session</div>
+                            <div class="stat-value positive" id="best-session">...</div>
+                        </div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="icon-box" style="background: rgba(195, 100, 250, 0.1); color: var(--accent-primary);">⏱</div>
+                        <div>
+                            <div class="stat-label">Avg Gold / Hr</div>
+                            <div class="stat-value" id="avg-gold">...</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Breakdown Lists -->
+                <div class="card breakdown-card fade-in" style="animation-delay: 0.4s;">
+                    <div class="card-header">
+                        <h3>Top Income Sources</h3>
+                    </div>
+                    <div id="income-list" class="source-list">
+                        <div class="loading">No data...</div>
+                    </div>
+                </div>
+
+                <div class="card breakdown-card fade-in" style="animation-delay: 0.5s;">
+                    <div class="card-header">
+                        <h3>Top Expenses</h3>
+                    </div>
+                    <div id="expense-list" class="source-list">
+                        <div class="loading">No data...</div>
+                    </div>
+                </div>
+            </div>
+            </div> <!-- End Dashboard View -->
+
+            <!-- Session Ledger View -->
+            <div id="view-ledger" class="view-section hidden">
+                <div class="card fade-in" style="height: 100%; display: flex; flex-direction: column;">
+                    <div class="card-header" style="margin-bottom: 1.5rem;">
+                        <h2>Detailed Session Ledger</h2>
+                    </div>
+                    <div class="table-responsive" style="flex: 1; overflow-y: auto;">
+                        <table class="data-table" style="width: 100%; border-collapse: collapse; text-align: left;">
+                            <thead>
+                                <tr style="border-bottom: 2px solid var(--glass-border); color: var(--text-secondary);">
+                                    <th style="padding: 1rem;">Date & Time</th>
+                                    <th style="padding: 1rem;">Duration</th>
+                                    <th style="padding: 1rem;">Net Profit/Loss</th>
+                                    <th style="padding: 1rem;">Top Income Source</th>
+                                    <th style="padding: 1rem;">Top Expense</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ledger-list-body">
+                                <tr>
+                                    <td colspan="5" class="loading">Loading ledger data...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div> <!-- End Session Ledger View -->
+            
+            <!-- Gathering List View -->
+            <div id="view-map" class="view-section hidden">
+                <div class="card fade-in" style="height: 100%; display: flex; flex-direction: column;">
+                    <div class="card-header" style="margin-bottom: 1.5rem;">
+                        <h2>Gathering Database</h2>
+                        <input type="text" id="gathering-search" class="input-field" placeholder="Search items or locations..." style="width: 300px; padding: 0.5rem 1rem; border-radius: 8px; border: 1px solid var(--glass-border); background: rgba(0,0,0,0.2); color: var(--text-primary);">
+                    </div>
+                    <div class="table-responsive" style="flex: 1; overflow-y: auto;">
+                        <table class="data-table" style="width: 100%; border-collapse: collapse; text-align: left;">
+                            <thead>
+                                <tr style="border-bottom: 2px solid var(--glass-border); color: var(--text-secondary); vertical-align: top;">
+                                    <th style="padding: 1rem; cursor: pointer;" class="sort-header" data-sort="name">
+                                        Item Name ⇕
+                                        <select id="filter-name" class="character-select" style="display: block; margin-top: 8px; width: 100%; padding: 0.25rem;"><option value="">All</option></select>
+                                    </th>
+                                    <th style="padding: 1rem; cursor: pointer;" class="sort-header" data-sort="type">
+                                        Type ⇕
+                                        <select id="filter-type" class="character-select" style="display: block; margin-top: 8px; width: 100%; padding: 0.25rem;"><option value="">All</option></select>
+                                    </th>
+                                    <th style="padding: 1rem; cursor: pointer;" class="sort-header" data-sort="locations">
+                                        Known Locations ⇕
+                                        <select id="filter-location" class="character-select" style="display: block; margin-top: 8px; width: 100%; padding: 0.25rem;"><option value="">All</option></select>
+                                    </th>
+                                    <th style="padding: 1rem; padding-top: 1.5rem; cursor: pointer;" class="sort-header" data-sort="vendor">Vendor Value ⇕</th>
+                                    <th style="padding: 1rem; padding-top: 1.5rem; cursor: pointer;" class="sort-header" data-sort="auction">Auction Value ⇕</th>
+                                </tr>
+                            </thead>
+                            <tbody id="gathering-list-body">
+                                <tr>
+                                    <td colspan="5" class="loading">Loading gathering data...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div> <!-- End Gathering List View -->
+        </main>
+
+        <!-- Setup Modal -->
+        <div id="setup-modal" class="modal-overlay hidden">
+            <div class="modal-content card">
+                <h2>Configure WoW Path</h2>
+                <p>Welcome! Please enter the path to your <span style="color: var(--accent-primary);">DavesWallet.lua</span> file.</p>
+                <div class="input-group">
+                    <label for="wow-path">File Path</label>
+                    <div style="display: flex; gap: 10px;">
+                        <input type="text" id="wow-path" placeholder="C:/.../SavedVariables/DavesWallet.lua">
+                        <button class="btn primary-btn" id="browse-btn">Browse</button>
+                    </div>
+                </div>
+                <div style="display: flex; gap: 10px; justify-content: center;">
+                    <button class="btn primary-btn" id="save-path-btn">Save</button>
+                    <button class="btn secondary-btn" id="close-modal-btn">Cancel</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Set Goal Modal -->
+        <div id="goal-modal" class="modal-overlay hidden">
+            <div class="modal-content card">
+                <h2>Set Savings Goal</h2>
+                <p>Enter your target amount in Gold.</p>
+                <div class="input-group">
+                    <label for="goal-input">Goal Amount (Gold)</label>
+                    <input type="number" id="goal-input" placeholder="e.g. 1000" min="1">
+                </div>
+                <div style="display: flex; gap: 10px; justify-content: center;">
+                    <button class="btn primary-btn" id="save-goal-btn">Save</button>
+                    <button class="btn secondary-btn" id="close-goal-btn">Cancel</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Edit Profile Modal -->
+        <div id="profile-modal" class="modal-overlay hidden">
+            <div class="modal-content card" style="max-width: 500px;">
+                <h2>Edit Profile</h2>
+                
+                <div class="input-group">
+                    <label for="profile-name-input">Display Name</label>
+                    <input type="text" id="profile-name-input" placeholder="e.g. Dave The Farmer">
+                </div>
+
+                <div class="input-group">
+                    <label>Choose Avatar</label>
+                    <div style="display: flex; gap: 15px; margin-bottom: 20px; justify-content: center; flex-wrap: wrap;">
+                        <img class="premade-avatar" src="https://api.dicebear.com/7.x/avataaars/svg?seed=Dave&backgroundColor=c0aede" data-src="https://api.dicebear.com/7.x/avataaars/svg?seed=Dave&backgroundColor=c0aede">
+                        <img class="premade-avatar" src="https://api.dicebear.com/7.x/avataaars/svg?seed=Orc&backgroundColor=ffdfbf" data-src="https://api.dicebear.com/7.x/avataaars/svg?seed=Orc&backgroundColor=ffdfbf">
+                        <img class="premade-avatar" src="https://api.dicebear.com/7.x/avataaars/svg?seed=Elf&backgroundColor=d1d4f9" data-src="https://api.dicebear.com/7.x/avataaars/svg?seed=Elf&backgroundColor=d1d4f9">
+                        <img class="premade-avatar" src="https://api.dicebear.com/7.x/avataaars/svg?seed=Mage&backgroundColor=b6e3f4" data-src="https://api.dicebear.com/7.x/avataaars/svg?seed=Mage&backgroundColor=b6e3f4">
+                    </div>
+                    <div style="text-align: center; color: var(--text-secondary); margin-bottom: 10px;">OR</div>
+                    <label for="avatar-upload" class="btn secondary-btn" style="display: block; text-align: center; cursor: pointer; width: fit-content; margin: 0 auto;">
+                        Upload from PC
+                    </label>
+                    <input type="file" id="avatar-upload" accept="image/*" style="display: none;">
+                </div>
+
+                <div style="display: flex; gap: 10px; justify-content: center; margin-top: 1.5rem;">
+                    <button class="btn primary-btn" id="save-profile-btn">Save</button>
+                    <button class="btn secondary-btn" id="close-profile-btn">Cancel</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+    <script src="app.js"></script>
+</body>
+</html>
