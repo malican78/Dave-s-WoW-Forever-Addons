@@ -2,30 +2,40 @@
 -- Dave's Auctioner - Item Tooltips
 -- =========================================================
 
-local addonName, addonTable = ...
+local addonName, DA = ...
 
--- Custom Money Formatter for clean display
-local function FormatMoney(copperAmount)
-    if not copperAmount or copperAmount == 0 then return "0c" end
-    local g = math.floor(copperAmount / 10000)
-    local s = math.floor((copperAmount % 10000) / 100)
-    local c = copperAmount % 100
-    
-    -- Round copper to 2 decimal places as requested
-    local cFormatted = (c == math.floor(c)) and tostring(c) or string.format("%.2f", c)
-    
-    local str = ""
-    if g > 0 then str = str .. "|cffffd700" .. g .. "g|r " end
-    if s > 0 then str = str .. "|cffc7c7cf" .. s .. "s|r " end
-    if c > 0 or str == "" then str = str .. "|cffeda55f" .. cFormatted .. "c|r" end
-    return str:match("^%s*(.-)%s*$") -- Trim whitespace
+local function AddAuctionTooltipInfo(tooltip, itemID)
+    if not itemID or not DA.GetPrice then return end
+
+    local ahPrice, isScanned = DA.GetPrice(itemID)
+    local sellPrice = nil
+    if C_Item and C_Item.GetItemInfo then
+        sellPrice = select(11, C_Item.GetItemInfo(itemID))
+    elseif GetItemInfo then
+        sellPrice = select(11, GetItemInfo(itemID))
+    end
+
+    if ahPrice and ahPrice > 0 then
+        tooltip:AddLine(" ")
+        local tag = isScanned and "" or " |cffaaaaaa(Est)|r"
+        tooltip:AddDoubleLine("|cff00ff00Dave's AH Price:|r" .. tag, DA.FormatMoney(ahPrice))
+
+        -- Show comparison with Vendor sell price if vendor price exists
+        if sellPrice and sellPrice > 0 then
+            local ahCut = math.floor(ahPrice * 0.05)
+            local netAH = ahPrice - ahCut
+            if netAH > sellPrice then
+                local profit = netAH - sellPrice
+                tooltip:AddDoubleLine("|cff888888AH vs Vendor:|r", "|cff44ff44+" .. DA.FormatMoney(profit) .. " on AH|r")
+            else
+                tooltip:AddDoubleLine("|cff888888AH vs Vendor:|r", "|cffff4444Better to Vendor|r")
+            end
+        end
+    end
 end
 
--- Core Tooltip Logic
 local function OnTooltipSetItem(tooltip, data)
-    if not DavesAuctionerDB or not DavesAuctionerDB.prices then return end
-
-    local itemID
+    local itemID = nil
     if data and data.id and data.id > 0 then
         itemID = data.id
     elseif data and data.hyperlink then
@@ -37,23 +47,17 @@ local function OnTooltipSetItem(tooltip, data)
         end
     end
 
-    if not itemID then return end
-
-    local price = DavesAuctionerDB.prices[itemID]
-    if price and price > 0 then
-        tooltip:AddLine(" ")
-        tooltip:AddDoubleLine("|cff44ff44Dave's AH Price:|r", FormatMoney(price))
+    if itemID then
+        AddAuctionTooltipInfo(tooltip, itemID)
     end
 end
 
--- Hooking into the game's tooltip system
+-- Hook into WoW's Tooltip system
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall then
-    -- Modern WoW API (Dragonflight/The War Within)
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
         OnTooltipSetItem(tooltip, data)
     end)
 else
-    -- Classic / Older WoW API fallback
     if GameTooltip then
         GameTooltip:HookScript("OnTooltipSetItem", function(tooltip) OnTooltipSetItem(tooltip) end)
     end

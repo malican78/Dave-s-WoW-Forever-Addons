@@ -18,16 +18,37 @@ local function GetFilters()
     if type(DavesGatherDB.filters) ~= "table" then
         DavesGatherDB.filters = {
             showPins = true,
+            showMinimapPins = true,
             showHerb = true,
             showOre = true,
             showCloth = true,
             showLeather = true,
             showFishing = true,
-            showOther = true
+            showOther = true,
+            pinSize = 12,
+            pinStyle = "dot",
+            colorByProf = true,
         }
+    end
+    if DavesGatherDB.filters.showPins == nil then
+        DavesGatherDB.filters.showPins = true
+    end
+    if DavesGatherDB.filters.showMinimapPins == nil then
+        DavesGatherDB.filters.showMinimapPins = true
+    end
+    if DavesGatherDB.filters.pinSize == nil then
+        DavesGatherDB.filters.pinSize = 12
+    end
+    if DavesGatherDB.filters.pinStyle == nil then
+        DavesGatherDB.filters.pinStyle = "dot"
+    end
+    if DavesGatherDB.filters.colorByProf == nil then
+        DavesGatherDB.filters.colorByProf = true
     end
     return DavesGatherDB.filters
 end
+
+local RefreshWorldMapPins, RefreshMinimapPins
 
 -- Tracking state
 local lastGatherSpell = nil
@@ -233,6 +254,34 @@ end
 local mapPinsPool = {}
 local mapPinsFrame = nil
 
+local PIN_SIZES = { 8, 10, 12, 14, 18, 24 }
+local PIN_SIZE_LABELS = {
+    [8]  = "Tiny (8px)",
+    [10] = "Small (10px)",
+    [12] = "Normal (12px)",
+    [14] = "Medium (14px)",
+    [18] = "Large (18px)",
+    [24] = "Huge (24px)",
+}
+
+local PROFESSION_COLORS = {
+    ["Herbalism"]     = { 0.20, 0.90, 0.35 },  -- Vibrant Flora Green
+    ["Mining"]        = { 1.00, 0.60, 0.15 },  -- Warm Copper / Orange
+    ["Skinning"]      = { 0.85, 0.48, 0.22 },  -- Leather Brown / Rust
+    ["Fishing"]       = { 0.20, 0.75, 1.00 },  -- Ocean Azure / Blue
+    ["Engineering"]   = { 0.95, 0.85, 0.20 },  -- Cog Yellow / Brass
+    ["Treasure"]      = { 1.00, 0.85, 0.10 },  -- Radiant Gold
+    ["Mob Drop"]      = { 0.95, 0.30, 0.30 },  -- Combat Crimson Red
+    ["Armor"]         = { 0.30, 0.55, 0.95 },  -- Steel Blue
+    ["Weapon"]        = { 0.90, 0.25, 0.35 },  -- Ruby Red
+    ["Food"]          = { 0.95, 0.70, 0.25 },  -- Wheat / Food
+    ["Potion"]        = { 0.25, 0.90, 0.80 },  -- Alchemical Teal
+    ["Scroll"]        = { 0.85, 0.75, 0.55 },  -- Parchment Tan
+    ["Trade Goods"]   = { 0.75, 0.45, 0.95 },  -- Mystic Purple
+    ["Quest"]         = { 1.00, 0.82, 0.00 },  -- Quest Yellow
+    ["Miscellaneous"] = { 0.85, 0.85, 0.85 },  -- Silver White
+}
+
 local function EnsureMapPinsFrame()
     if mapPinsFrame then return mapPinsFrame end
     if not WorldMapFrame or not WorldMapFrame.GetCanvas then return nil end
@@ -244,22 +293,159 @@ local function EnsureMapPinsFrame()
     return mapPinsFrame
 end
 
+local function ApplyPinStyle(pin, node)
+    local filters = GetFilters()
+    local size = filters.pinSize or 12
+    local style = filters.pinStyle or "dot"
+    local colorByProf = (filters.colorByProf ~= false)
+
+    local prof = node and node.profession or "Gather"
+    local color = GOLD_TEXT_COLOR
+    if colorByProf and PROFESSION_COLORS[prof] then
+        color = PROFESSION_COLORS[prof]
+    end
+
+    pin:SetSize(size, size)
+
+    if style == "dot" then
+        -- Clean Colored Dot Style
+        -- 1. Dark circular shadow ring
+        pin.bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+        pin.bg:SetVertexColor(0, 0, 0, 0.90)
+        pin.bg:SetSize(size + 3, size + 3)
+        pin.bg:ClearAllPoints()
+        pin.bg:SetPoint("CENTER", pin, "CENTER", 0, 0)
+        pin.bg:Show()
+
+        -- 2. Solid vibrant circular colored dot (TempPortraitAlphaMask is a smooth antialiased circle)
+        pin.border:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+        pin.border:SetBlendMode("BLEND")
+        pin.border:SetVertexColor(color[1], color[2], color[3], 1.0)
+        pin.border:SetSize(size, size)
+        pin.border:ClearAllPoints()
+        pin.border:SetPoint("CENTER", pin, "CENTER", 0, 0)
+        pin.border:Show()
+
+        -- 3. Center highlight core for a 3D gem / blip dot look
+        if pin.dotCore then
+            pin.dotCore:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+            pin.dotCore:SetBlendMode("BLEND")
+            pin.dotCore:SetVertexColor(math.min(1, color[1] + 0.35), math.min(1, color[2] + 0.35), math.min(1, color[3] + 0.35), 0.65)
+            pin.dotCore:SetSize(math.max(3, math.floor(size * 0.45)), math.max(3, math.floor(size * 0.45)))
+            pin.dotCore:ClearAllPoints()
+            pin.dotCore:SetPoint("CENTER", pin, "CENTER", 0, 0)
+            pin.dotCore:Show()
+        end
+
+        -- 4. Hide icon texture on the map in dot mode
+        pin.texture:Hide()
+
+        -- 5. Hover ring highlight
+        pin.highlight:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+        pin.highlight:SetBlendMode("ADD")
+        pin.highlight:SetVertexColor(1, 1, 1, 0.85)
+        pin.highlight:SetSize(size + 8, size + 8)
+        pin.highlight:ClearAllPoints()
+        pin.highlight:SetPoint("CENTER", pin, "CENTER", 0, 0)
+    elseif style == "circle" then
+        if pin.dotCore then pin.dotCore:Hide() end
+
+        -- 1. Dark circular backing / drop shadow
+        pin.bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+        pin.bg:SetVertexColor(0, 0, 0, 0.85)
+        pin.bg:SetSize(size + 4, size + 4)
+        pin.bg:ClearAllPoints()
+        pin.bg:SetPoint("CENTER", pin, "CENTER", 0, 0)
+        pin.bg:Show()
+
+        -- 2. Icon texture masked to circle
+        pin.texture:SetSize(size, size)
+        pin.texture:ClearAllPoints()
+        pin.texture:SetPoint("CENTER", pin, "CENTER", 0, 0)
+        if pin.CreateMaskTexture and pin.mask then
+            pin.texture:AddMaskTexture(pin.mask)
+            pin.mask:SetAllPoints(pin.texture)
+            pin.texture:SetTexCoord(0, 1, 0, 1)
+        else
+            pin.texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        end
+        pin.texture:Show()
+
+        -- 3. Circular ring border
+        pin.border:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+        pin.border:SetBlendMode("ADD")
+        pin.border:SetVertexColor(color[1], color[2], color[3], 0.95)
+        pin.border:SetSize(size + 4, size + 4)
+        pin.border:ClearAllPoints()
+        pin.border:SetPoint("CENTER", pin, "CENTER", 0, 0)
+        pin.border:Show()
+
+        -- 4. Hover highlight
+        pin.highlight:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+        pin.highlight:SetBlendMode("ADD")
+        pin.highlight:SetVertexColor(1, 1, 1, 0.80)
+        pin.highlight:SetSize(size + 8, size + 8)
+        pin.highlight:ClearAllPoints()
+        pin.highlight:SetPoint("CENTER", pin, "CENTER", 0, 0)
+    else
+        -- Modern square style
+        if pin.dotCore then pin.dotCore:Hide() end
+
+        -- 1. Dark square backing
+        pin.bg:SetTexture("Interface\\Buttons\\WHITE8X8")
+        pin.bg:SetVertexColor(0, 0, 0, 0.90)
+        pin.bg:SetSize(size + 2, size + 2)
+        pin.bg:ClearAllPoints()
+        pin.bg:SetPoint("CENTER", pin, "CENTER", 0, 0)
+        pin.bg:Show()
+
+        -- 2. Icon texture unmasked
+        pin.texture:SetSize(size, size)
+        pin.texture:ClearAllPoints()
+        pin.texture:SetPoint("CENTER", pin, "CENTER", 0, 0)
+        if pin.mask and pin.texture.RemoveMaskTexture then
+            pin.texture:RemoveMaskTexture(pin.mask)
+        end
+        pin.texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        pin.texture:Show()
+
+        -- 3. Square border
+        pin.border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        pin.border:SetBlendMode("ADD")
+        pin.border:SetVertexColor(color[1], color[2], color[3], 0.90)
+        pin.border:SetSize(size + 4, size + 4)
+        pin.border:ClearAllPoints()
+        pin.border:SetPoint("CENTER", pin, "CENTER", 0, 0)
+        pin.border:Show()
+
+        -- 4. Hover highlight
+        pin.highlight:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        pin.highlight:SetBlendMode("ADD")
+        pin.highlight:SetVertexColor(1, 1, 1, 0.70)
+        pin.highlight:SetSize(size + 6, size + 6)
+        pin.highlight:ClearAllPoints()
+        pin.highlight:SetPoint("CENTER", pin, "CENTER", 0, 0)
+    end
+end
+
 local function GetMapPin(index)
     local parent = EnsureMapPinsFrame()
     if not mapPinsPool[index] then
         local pin = CreateFrame("Button", nil, parent or WorldMapFrame)
-        pin:SetSize(20, 20)
+        pin:SetSize(12, 12)
         pin:EnableMouse(true)
+        pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
-        -- Dark circular background backing
+        -- Dark circular background backing / drop shadow
         pin.bg = pin:CreateTexture(nil, "BACKGROUND")
         pin.bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
-        pin.bg:SetSize(20, 20)
+        pin.bg:SetSize(15, 15)
         pin.bg:SetPoint("CENTER", pin, "CENTER", 0, 0)
+        pin.bg:SetVertexColor(0, 0, 0, 0.85)
 
-        -- Item icon texture (nested neatly inside the circular ring)
+        -- Item icon texture (used in icon mode)
         pin.texture = pin:CreateTexture(nil, "ARTWORK")
-        pin.texture:SetSize(20, 20)
+        pin.texture:SetSize(12, 12)
         pin.texture:SetPoint("CENTER", pin, "CENTER", 0, 0)
 
         -- Circular alpha mask for smooth round icon clipping
@@ -267,35 +453,50 @@ local function GetMapPin(index)
             local mask = pin:CreateMaskTexture()
             mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
             mask:SetAllPoints(pin.texture)
-            pin.texture:AddMaskTexture(mask)
             pin.mask = mask
-        else
-            pin.texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         end
 
-        -- Golden tracking circle border, precisely centered over the icon
+        -- Border / Dot texture (in dot mode, this is the solid colored circle)
         pin.border = pin:CreateTexture(nil, "OVERLAY")
-        pin.border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-        pin.border:SetSize(54, 54)
-        pin.border:SetPoint("TOPLEFT", pin, "TOPLEFT", -6, 6)
+        pin.border:SetSize(12, 12)
+        pin.border:SetPoint("CENTER", pin, "CENTER", 0, 0)
+
+        -- Inner core highlight for 3D gem dot appearance
+        pin.dotCore = pin:CreateTexture(nil, "OVERLAY", nil, 1)
+        pin.dotCore:SetSize(5, 5)
+        pin.dotCore:SetPoint("CENTER", pin, "CENTER", 0, 0)
 
         -- Subtle circular glow on hover
         pin.highlight = pin:CreateTexture(nil, "HIGHLIGHT")
-        pin.highlight:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
         pin.highlight:SetBlendMode("ADD")
-        pin.highlight:SetSize(26, 26)
+        pin.highlight:SetSize(20, 20)
         pin.highlight:SetPoint("CENTER", pin, "CENTER", 0, 0)
-        pin.highlight:SetVertexColor(1, 0.85, 0.30, 0.8)
 
         pin:SetScript("OnEnter", function(self)
             if not self.nodeData then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:AddLine(self.nodeData.name, 1, 0.82, 0)
+            local prof = self.nodeData.profession or "Gather"
+            local profColor = PROFESSION_COLORS[prof] or GOLD_TEXT_COLOR
+            local iconStr = ""
+            if self.nodeData.icon then
+                iconStr = string.format("|T%s:20:20:0:0|t ", tostring(self.nodeData.icon))
+            end
+            GameTooltip:AddLine(iconStr .. self.nodeData.name, 1, 0.85, 0.20)
+            GameTooltip:AddLine("● " .. prof, profColor[1], profColor[2], profColor[3])
             if self.nodeData.subZone and self.nodeData.subZone ~= "" then
                 GameTooltip:AddLine("Location: " .. self.nodeData.subZone, 0.95, 0.82, 0.48)
             end
             GameTooltip:AddLine(string.format("Coordinates: %.1f, %.1f", self.nodeData.x * 100, self.nodeData.y * 100), 1, 1, 1)
             GameTooltip:AddLine(string.format("Times Gathered: %d", self.nodeData.count or 1), 0.7, 0.7, 0.7)
+            if self.nodeData.lastSeen then
+                GameTooltip:AddLine("Last Seen: " .. self.nodeData.lastSeen, 0.6, 0.6, 0.6)
+            end
+            if C_Map and C_Map.SetUserWaypoint then
+                GameTooltip:AddLine("|cff00ff00Left-Click:|r Set Waypoint", 0.7, 1, 0.7)
+            end
+            if DavesNotes_AddItemInfo then
+                GameTooltip:AddLine("|cff00ffffRight-Click:|r Save to Dave's Notes", 0.7, 0.9, 1)
+            end
             GameTooltip:Show()
         end)
 
@@ -303,12 +504,39 @@ local function GetMapPin(index)
             GameTooltip:Hide()
         end)
 
+        pin:SetScript("OnClick", function(self, button)
+            if not self.nodeData then return end
+            if button == "RightButton" and DavesNotes_AddItemInfo then
+                local title = self.nodeData.name .. " (Node)"
+                local lines = {
+                    "Location: " .. (self.nodeData.subZone or "Unknown"),
+                    string.format("Coordinates: %.1f, %.1f", self.nodeData.x * 100, self.nodeData.y * 100),
+                    "Profession: " .. (self.nodeData.profession or "Gather"),
+                    "Times Gathered: " .. tostring(self.nodeData.count or 1),
+                }
+                DavesNotes_AddItemInfo(title, table.concat(lines, "\n"))
+                DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00[Dave's Gather]|r Saved " .. self.nodeData.name .. " to Dave's Notes.")
+            else
+                local mapID = WorldMapFrame and WorldMapFrame:GetMapID()
+                if mapID and C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+                    pcall(function()
+                        local pt = UiMapPoint.CreateFromCoordinates(mapID, self.nodeData.x, self.nodeData.y)
+                        C_Map.SetUserWaypoint(pt)
+                        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+                            C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+                        end
+                        DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00ff00[Dave's Gather]|r Waypoint set to %s (%.1f, %.1f)", self.nodeData.name, self.nodeData.x * 100, self.nodeData.y * 100))
+                    end)
+                end
+            end
+        end)
+
         mapPinsPool[index] = pin
     end
     return mapPinsPool[index]
 end
 
-local function RefreshWorldMapPins()
+function RefreshWorldMapPins()
     if not WorldMapFrame:IsShown() then return end
     local mapID = WorldMapFrame:GetMapID()
     if not mapID or not DavesGatherDB.nodes[mapID] then
@@ -341,6 +569,7 @@ local function RefreshWorldMapPins()
             local pin = GetMapPin(activePinIndex)
             pin.nodeData = node
             pin.texture:SetTexture(node.icon or 134400)
+            ApplyPinStyle(pin, node)
 
             pin:ClearAllPoints()
             pin:SetPoint("CENTER", canvas, "TOPLEFT", node.x * canvasWidth, -node.y * canvasHeight)
@@ -373,11 +602,388 @@ if WorldMapFrame then
 end
 
 -- =========================================================
+-- Minimap Pins System
+-- =========================================================
+local minimapPinsPool = {}
+local minimapPinsFrame = nil
+
+local MINIMAP_RADII = {
+    outdoor = {
+        [0] = 233.3,
+        [1] = 200.0,
+        [2] = 133.3,
+        [3] = 100.0,
+        [4] = 66.6,
+        [5] = 33.3,
+    },
+    indoor = {
+        [0] = 150.0,
+        [1] = 120.0,
+        [2] = 90.0,
+        [3] = 60.0,
+        [4] = 40.0,
+        [5] = 25.0,
+    }
+}
+
+local zoneDimensionsCache = {}
+
+local function GetZoneDimensions(mapID)
+    if not mapID then return 1500, 1500 end
+    if zoneDimensionsCache[mapID] then
+        return zoneDimensionsCache[mapID].width, zoneDimensionsCache[mapID].height
+    end
+
+    local width, height = 1500, 1500
+    if C_Map and C_Map.GetWorldPosFromMapPos then
+        local MakeVec2 = function(x, y)
+            if CreateVector2D then return CreateVector2D(x, y) end
+            return { x = x, y = y }
+        end
+
+        local ok, w, h = pcall(function()
+            local _, p0 = C_Map.GetWorldPosFromMapPos(mapID, MakeVec2(0, 0))
+            local _, pX = C_Map.GetWorldPosFromMapPos(mapID, MakeVec2(1, 0))
+            local _, pY = C_Map.GetWorldPosFromMapPos(mapID, MakeVec2(0, 1))
+            if p0 and pX and pY then
+                local calcW = math.sqrt((pX.x - p0.x)^2 + (pX.y - p0.y)^2)
+                local calcH = math.sqrt((pY.x - p0.x)^2 + (pY.y - p0.y)^2)
+                if calcW > 10 and calcH > 10 then
+                    return calcW, calcH
+                end
+            end
+            local _, p1 = C_Map.GetWorldPosFromMapPos(mapID, MakeVec2(1, 1))
+            if p0 and p1 then
+                local dx = math.abs(p1.x - p0.x)
+                local dy = math.abs(p1.y - p0.y)
+                if dx > 10 and dy > 10 then
+                    return math.max(dx, dy), math.min(dx, dy)
+                end
+            end
+            return nil
+        end)
+        if ok and w and h then
+            width, height = w, h
+        end
+    end
+
+    zoneDimensionsCache[mapID] = { width = width, height = height }
+    return width, height
+end
+
+local function GetMinimapRadiusYards()
+    local zoom = (Minimap and Minimap.GetZoom and Minimap:GetZoom()) or 0
+    local isIndoor = (IsIndoors and IsIndoors()) or false
+    local scaleTable = isIndoor and MINIMAP_RADII.indoor or MINIMAP_RADII.outdoor
+    return scaleTable[zoom] or scaleTable[2] or 100.0
+end
+
+local function EnsureMinimapPinsFrame()
+    if minimapPinsFrame then return minimapPinsFrame end
+    if not Minimap then return nil end
+    minimapPinsFrame = CreateFrame("Frame", "DavesGatherMinimapOverlay", Minimap)
+    minimapPinsFrame:SetAllPoints(Minimap)
+    minimapPinsFrame:SetFrameStrata(Minimap:GetFrameStrata() or "MEDIUM")
+    minimapPinsFrame:SetFrameLevel((Minimap:GetFrameLevel() or 10) + 5)
+    return minimapPinsFrame
+end
+
+local function GetMinimapPin(index)
+    local parent = EnsureMinimapPinsFrame()
+    if not minimapPinsPool[index] then
+        local pin = CreateFrame("Button", nil, parent or Minimap)
+        pin:SetSize(12, 12)
+        pin:EnableMouse(true)
+        pin:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+        pin.bg = pin:CreateTexture(nil, "BACKGROUND")
+        pin.bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+        pin.bg:SetSize(15, 15)
+        pin.bg:SetPoint("CENTER", pin, "CENTER", 0, 0)
+        pin.bg:SetVertexColor(0, 0, 0, 0.85)
+
+        pin.texture = pin:CreateTexture(nil, "ARTWORK")
+        pin.texture:SetSize(12, 12)
+        pin.texture:SetPoint("CENTER", pin, "CENTER", 0, 0)
+
+        if pin.CreateMaskTexture then
+            local mask = pin:CreateMaskTexture()
+            mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            mask:SetAllPoints(pin.texture)
+            pin.mask = mask
+        end
+
+        pin.border = pin:CreateTexture(nil, "OVERLAY")
+        pin.border:SetSize(12, 12)
+        pin.border:SetPoint("CENTER", pin, "CENTER", 0, 0)
+
+        pin.dotCore = pin:CreateTexture(nil, "OVERLAY", nil, 1)
+        pin.dotCore:SetSize(5, 5)
+        pin.dotCore:SetPoint("CENTER", pin, "CENTER", 0, 0)
+
+        pin.highlight = pin:CreateTexture(nil, "HIGHLIGHT")
+        pin.highlight:SetBlendMode("ADD")
+        pin.highlight:SetSize(20, 20)
+        pin.highlight:SetPoint("CENTER", pin, "CENTER", 0, 0)
+
+        pin:SetScript("OnEnter", function(self)
+            if not self.nodeData then return end
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            local prof = self.nodeData.profession or "Gather"
+            local profColor = PROFESSION_COLORS[prof] or GOLD_TEXT_COLOR
+            local iconStr = ""
+            if self.nodeData.icon then
+                iconStr = string.format("|T%s:20:20:0:0|t ", tostring(self.nodeData.icon))
+            end
+            GameTooltip:AddLine(iconStr .. self.nodeData.name, 1, 0.85, 0.20)
+            GameTooltip:AddLine("● " .. prof, profColor[1], profColor[2], profColor[3])
+            if self.nodeData.subZone and self.nodeData.subZone ~= "" then
+                GameTooltip:AddLine("Location: " .. self.nodeData.subZone, 0.95, 0.82, 0.48)
+            end
+            GameTooltip:AddLine(string.format("Coordinates: %.1f, %.1f", self.nodeData.x * 100, self.nodeData.y * 100), 1, 1, 1)
+            GameTooltip:AddLine(string.format("Times Gathered: %d", self.nodeData.count or 1), 0.7, 0.7, 0.7)
+            if self.nodeData.lastSeen then
+                GameTooltip:AddLine("Last Seen: " .. self.nodeData.lastSeen, 0.6, 0.6, 0.6)
+            end
+            if C_Map and C_Map.SetUserWaypoint then
+                GameTooltip:AddLine("|cff00ff00Left-Click:|r Set Waypoint", 0.7, 1, 0.7)
+            end
+            if DavesNotes_AddItemInfo then
+                GameTooltip:AddLine("|cff00ffffRight-Click:|r Save to Dave's Notes", 0.7, 0.9, 1)
+            end
+            GameTooltip:Show()
+        end)
+
+        pin:SetScript("OnLeave", function()
+            GameTooltip:Hide()
+        end)
+
+        pin:SetScript("OnClick", function(self, button)
+            if not self.nodeData then return end
+            if button == "RightButton" and DavesNotes_AddItemInfo then
+                local title = self.nodeData.name .. " (Node)"
+                local lines = {
+                    "Location: " .. (self.nodeData.subZone or "Unknown"),
+                    string.format("Coordinates: %.1f, %.1f", self.nodeData.x * 100, self.nodeData.y * 100),
+                    "Profession: " .. (self.nodeData.profession or "Gather"),
+                    "Times Gathered: " .. tostring(self.nodeData.count or 1),
+                }
+                DavesNotes_AddItemInfo(title, table.concat(lines, "\n"))
+                DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00[Dave's Gather]|r Saved " .. self.nodeData.name .. " to Dave's Notes.")
+            else
+                local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+                if mapID and C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+                    pcall(function()
+                        local pt = UiMapPoint.CreateFromCoordinates(mapID, self.nodeData.x, self.nodeData.y)
+                        C_Map.SetUserWaypoint(pt)
+                        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+                            C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+                        end
+                        DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00ff00[Dave's Gather]|r Waypoint set to %s (%.1f, %.1f)", self.nodeData.name, self.nodeData.x * 100, self.nodeData.y * 100))
+                    end)
+                end
+            end
+        end)
+
+        minimapPinsPool[index] = pin
+    end
+    return minimapPinsPool[index]
+end
+
+local lastPlayerPos = { mapID = nil, x = 0, y = 0, facing = 0, zoom = -1 }
+
+function RefreshMinimapPins(force)
+    local filters = GetFilters()
+    local show = (filters.showMinimapPins ~= false)
+
+    if not show or not Minimap or not Minimap:IsShown() then
+        for _, pin in ipairs(minimapPinsPool) do pin:Hide() end
+        return
+    end
+
+    local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if not mapID or not DavesGatherDB.nodes or not DavesGatherDB.nodes[mapID] then
+        for _, pin in ipairs(minimapPinsPool) do pin:Hide() end
+        return
+    end
+
+    local pos = C_Map.GetPlayerMapPosition(mapID, "player")
+    if not pos then
+        for _, pin in ipairs(minimapPinsPool) do pin:Hide() end
+        return
+    end
+
+    local px, py = pos:GetXY()
+    if not px or not py or (px == 0 and py == 0) then
+        for _, pin in ipairs(minimapPinsPool) do pin:Hide() end
+        return
+    end
+
+    local facing = (GetPlayerFacing and GetPlayerFacing()) or 0
+    local zoom = (Minimap.GetZoom and Minimap:GetZoom()) or 0
+    local isRotating = (GetCVar and GetCVar("rotateMinimap") == "1")
+
+    if not force and lastPlayerPos.mapID == mapID and
+       math.abs(lastPlayerPos.x - px) < 0.00001 and
+       math.abs(lastPlayerPos.y - py) < 0.00001 and
+       math.abs(lastPlayerPos.facing - facing) < 0.005 and
+       lastPlayerPos.zoom == zoom then
+        return
+    end
+
+    lastPlayerPos.mapID = mapID
+    lastPlayerPos.x = px
+    lastPlayerPos.y = py
+    lastPlayerPos.facing = facing
+    lastPlayerPos.zoom = zoom
+
+    local zoneWidth, zoneHeight = GetZoneDimensions(mapID)
+    local radiusYards = GetMinimapRadiusYards()
+    local minimapWidth = Minimap:GetWidth()
+    local minimapHeight = Minimap:GetHeight()
+    local radiusPixels = math.min(minimapWidth, minimapHeight) / 2
+    local pixelsPerYard = radiusPixels / radiusYards
+
+    -- Max bounding box in normalized zone coordinates with 25% safety margin
+    local maxNormX = (radiusYards * 1.25) / zoneWidth
+    local maxNormY = (radiusYards * 1.25) / zoneHeight
+
+    local nodes = DavesGatherDB.nodes[mapID]
+    local activePinIndex = 1
+    local isSquare = (GetMinimapShape and GetMinimapShape() == "SQUARE")
+
+    for i = 1, #nodes do
+        local node = nodes[i]
+        local dNormX = node.x - px
+        local dNormY = node.y - py
+
+        if math.abs(dNormX) <= maxNormX and math.abs(dNormY) <= maxNormY then
+            local prof = node.profession or "Gather"
+            local profFilterKey = "show_" .. prof
+            if filters[profFilterKey] ~= false then
+                local distEast = dNormX * zoneWidth
+                local distNorth = -dNormY * zoneHeight
+
+                local distYards = math.sqrt((distEast * distEast) + (distNorth * distNorth))
+                local screenDist = distYards * pixelsPerYard
+
+                local targetBearing = math.atan2(-distEast, distNorth)
+                local relAngle = targetBearing
+                if isRotating then
+                    relAngle = targetBearing - facing
+                end
+
+                local screenX = -math.sin(relAngle) * screenDist
+                local screenY = math.cos(relAngle) * screenDist
+
+                local pinSize = filters.pinSize or 12
+                local maxAllowedRadius = radiusPixels - (pinSize / 2) - 2
+
+                local inside = false
+                if isSquare then
+                    inside = (math.abs(screenX) <= maxAllowedRadius and math.abs(screenY) <= maxAllowedRadius)
+                else
+                    inside = (screenDist <= maxAllowedRadius)
+                end
+
+                if inside then
+                    local pin = GetMinimapPin(activePinIndex)
+                    pin.nodeData = node
+                    pin.texture:SetTexture(node.icon or 134400)
+                    ApplyPinStyle(pin, node)
+
+                    pin:ClearAllPoints()
+                    pin:SetPoint("CENTER", Minimap, "CENTER", screenX, screenY)
+                    pin:Show()
+                    activePinIndex = activePinIndex + 1
+                end
+            end
+        end
+    end
+
+    for i = activePinIndex, #minimapPinsPool do
+        minimapPinsPool[i]:Hide()
+    end
+end
+
+-- Ticker and event hooks for live minimap updates
+local minimapTicker = CreateFrame("Frame")
+local minimapUpdateElapsed = 0
+minimapTicker:SetScript("OnUpdate", function(self, elapsed)
+    minimapUpdateElapsed = minimapUpdateElapsed + elapsed
+    if minimapUpdateElapsed >= 0.08 then
+        minimapUpdateElapsed = 0
+        RefreshMinimapPins(false)
+    end
+end)
+
+local minimapEvents = CreateFrame("Frame")
+minimapEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+minimapEvents:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+minimapEvents:RegisterEvent("ZONE_CHANGED")
+minimapEvents:RegisterEvent("ZONE_CHANGED_INDOORS")
+minimapEvents:RegisterEvent("MINIMAP_UPDATE_ZOOM")
+minimapEvents:RegisterEvent("CVAR_UPDATE")
+minimapEvents:SetScript("OnEvent", function(self, event, ...)
+    RefreshMinimapPins(true)
+end)
+
+-- =========================================================
 -- Map Pins Dropdown Menu (Shared)
 -- =========================================================
 local menuUpdateFuncs = {}
 local function UpdateAllMenus()
     for _, func in ipairs(menuUpdateFuncs) do func() end
+end
+
+local function GetShapeLabel(style)
+    if style == "dot" then
+        return "Dots"
+    elseif style == "circle" then
+        return "Circle Icon"
+    else
+        return "Square Icon"
+    end
+end
+
+local function CyclePinSize()
+    local filters = GetFilters()
+    local cur = filters.pinSize or 12
+    local curIndex = 0
+    for i, s in ipairs(PIN_SIZES) do
+        if s == cur then
+            curIndex = i
+            break
+        end
+    end
+    local nextIndex = (curIndex % #PIN_SIZES) + 1
+    filters.pinSize = PIN_SIZES[nextIndex]
+    UpdateAllMenus()
+    if RefreshWorldMapPins then RefreshWorldMapPins() end
+    if RefreshMinimapPins then RefreshMinimapPins(true) end
+end
+
+local function TogglePinStyle()
+    local filters = GetFilters()
+    local cur = filters.pinStyle or "dot"
+    if cur == "dot" then
+        filters.pinStyle = "circle"
+    elseif cur == "circle" then
+        filters.pinStyle = "square"
+    else
+        filters.pinStyle = "dot"
+    end
+    UpdateAllMenus()
+    if RefreshWorldMapPins then RefreshWorldMapPins() end
+    if RefreshMinimapPins then RefreshMinimapPins(true) end
+end
+
+local function ToggleColorByProf()
+    local filters = GetFilters()
+    filters.colorByProf = not (filters.colorByProf ~= false)
+    UpdateAllMenus()
+    if RefreshWorldMapPins then RefreshWorldMapPins() end
+    if RefreshMinimapPins then RefreshMinimapPins(true) end
 end
 
 local function CreateMapPinsDropdown(parent, anchorFrame, anchorPoint, anchorRel, x, y, level)
@@ -388,7 +994,7 @@ local function CreateMapPinsDropdown(parent, anchorFrame, anchorPoint, anchorRel
     if level then optionsBtn:SetFrameLevel(level) end
 
     local optionsMenu = CreateFrame("Frame", nil, parent)
-    optionsMenu:SetSize(165, 186)
+    optionsMenu:SetSize(185, 200)
     optionsMenu:SetPoint("TOPRIGHT", optionsBtn, "BOTTOMRIGHT", 0, 0)
     optionsMenu:SetFrameStrata("TOOLTIP")
     optionsMenu:SetToplevel(true)
@@ -405,7 +1011,7 @@ local function CreateMapPinsDropdown(parent, anchorFrame, anchorPoint, anchorRel
     local function GetMenuItem(index)
         if not menuItemPool[index] then
             local btn = CreateFrame("Button", nil, optionsMenu)
-            btn:SetSize(155, 20)
+            btn:SetSize(175, 20)
 
             btn.highlight = btn:CreateTexture(nil, "HIGHLIGHT")
             setTextureColor(btn.highlight, 0.85, 0.70, 0.40, 0.4)
@@ -431,6 +1037,7 @@ local function CreateMapPinsDropdown(parent, anchorFrame, anchorPoint, anchorRel
         end
         UpdateAllMenus()
         if RefreshWorldMapPins then RefreshWorldMapPins() end
+        if RefreshMinimapPins then RefreshMinimapPins(true) end
     end
 
     local currentDynamicCategories = {}
@@ -451,9 +1058,13 @@ local function CreateMapPinsDropdown(parent, anchorFrame, anchorPoint, anchorRel
             filters["show_" .. cat.id] = newState
         end
         
-        if newState then filters.showPins = true end
+        if newState then
+            filters.showPins = true
+            filters.showMinimapPins = true
+        end
         UpdateAllMenus()
         if RefreshWorldMapPins then RefreshWorldMapPins() end
+        if RefreshMinimapPins then RefreshMinimapPins(true) end
     end
 
     local function UpdateMenu()
@@ -479,24 +1090,67 @@ local function CreateMapPinsDropdown(parent, anchorFrame, anchorPoint, anchorRel
             return (filters[key] ~= false and "|cff008800[x]|r " or "|cff888888[ ]|r ") .. label
         end
 
-        local totalItems = #options + 2
-        optionsMenu:SetHeight(10 + (totalItems * 22))
+        local totalItems = #options + 6
+        optionsMenu:SetHeight(12 + (totalItems * 22))
 
         local activeIndex = 1
         
-        -- Master toggle
+        -- World Map toggle
         local masterBtn = GetMenuItem(activeIndex)
         masterBtn:SetPoint("TOPLEFT", optionsMenu, "TOPLEFT", 5, -5)
-        masterBtn.text:SetText(GetText("showPins", "Show Map Pins"))
+        masterBtn.text:SetText(GetText("showPins", "World Map Pins"))
         masterBtn:SetScript("OnClick", function() ToggleFilter("showPins") end)
         masterBtn.text:SetTextColor(0.12, 0.09, 0.05)
         masterBtn:Show()
         activeIndex = activeIndex + 1
 
+        -- Minimap toggle
+        local minimapBtn = GetMenuItem(activeIndex)
+        local yOffset = -5 - ((activeIndex - 1) * 22)
+        minimapBtn:SetPoint("TOPLEFT", optionsMenu, "TOPLEFT", 5, yOffset)
+        minimapBtn.text:SetText(GetText("showMinimapPins", "Minimap Pins"))
+        minimapBtn:SetScript("OnClick", function() ToggleFilter("showMinimapPins") end)
+        minimapBtn.text:SetTextColor(0.12, 0.09, 0.05)
+        minimapBtn:Show()
+        activeIndex = activeIndex + 1
+
+        -- Pin Size toggle
+        local curSize = filters.pinSize or 12
+        local sizeBtn = GetMenuItem(activeIndex)
+        local yOffset = -5 - ((activeIndex - 1) * 22)
+        sizeBtn:SetPoint("TOPLEFT", optionsMenu, "TOPLEFT", 5, yOffset)
+        sizeBtn.text:SetText("Size: |cff006600" .. (PIN_SIZE_LABELS[curSize] or (curSize .. "px")) .. "|r")
+        sizeBtn:SetScript("OnClick", CyclePinSize)
+        sizeBtn.text:SetTextColor(0.12, 0.09, 0.05)
+        sizeBtn:Show()
+        activeIndex = activeIndex + 1
+
+        -- Pin Shape toggle
+        local curStyle = filters.pinStyle or "dot"
+        local shapeBtn = GetMenuItem(activeIndex)
+        yOffset = -5 - ((activeIndex - 1) * 22)
+        shapeBtn:SetPoint("TOPLEFT", optionsMenu, "TOPLEFT", 5, yOffset)
+        shapeBtn.text:SetText("Shape: |cff006600" .. GetShapeLabel(curStyle) .. "|r")
+        shapeBtn:SetScript("OnClick", TogglePinStyle)
+        shapeBtn.text:SetTextColor(0.12, 0.09, 0.05)
+        shapeBtn:Show()
+        activeIndex = activeIndex + 1
+
+        -- Category color toggle
+        local curColor = (filters.colorByProf ~= false)
+        local colorBtn = GetMenuItem(activeIndex)
+        yOffset = -5 - ((activeIndex - 1) * 22)
+        colorBtn:SetPoint("TOPLEFT", optionsMenu, "TOPLEFT", 5, yOffset)
+        colorBtn.text:SetText((curColor and "|cff008800[x]|r " or "|cff888888[ ]|r ") .. "Category Colors")
+        colorBtn:SetScript("OnClick", ToggleColorByProf)
+        colorBtn.text:SetTextColor(0.12, 0.09, 0.05)
+        colorBtn:Show()
+        activeIndex = activeIndex + 1
+
         -- Dynamic Categories
         local anyOn = false
         for i, cat in ipairs(options) do
-            local yOffset = -5 - ((activeIndex - 1) * 22)
+            yOffset = -5 - ((activeIndex - 1) * 22)
             local btn = GetMenuItem(activeIndex)
             btn:SetPoint("TOPLEFT", optionsMenu, "TOPLEFT", 5, yOffset)
             
@@ -512,9 +1166,9 @@ local function CreateMapPinsDropdown(parent, anchorFrame, anchorPoint, anchorRel
         
         -- Select All Toggle
         local allBtn = GetMenuItem(activeIndex)
-        local yOffset = -5 - ((activeIndex - 1) * 22)
+        yOffset = -5 - ((activeIndex - 1) * 22)
         allBtn:SetPoint("TOPLEFT", optionsMenu, "TOPLEFT", 5, yOffset)
-        allBtn.text:SetText(anyOn and "   [ Deselect All Categories ]" or "   [ Select All Categories ]")
+        allBtn.text:SetText(anyOn and "   [ Deselect Categories ]" or "   [ Select All Categories ]")
         allBtn:SetScript("OnClick", ToggleAllFilters)
         allBtn.text:SetTextColor(0.85, 0.70, 0.40)
         allBtn:Show()
@@ -660,6 +1314,7 @@ local function RecordGatheredNode(targetName, targetIcon, category)
     end
 
     RefreshWorldMapPins()
+    if RefreshMinimapPins then RefreshMinimapPins(true) end
     if gatherWindow and gatherWindow:IsShown() then
         gatherWindow:RefreshList()
     end
@@ -761,7 +1416,7 @@ local function BuildGatherWindow()
     settingsBtn:SetText("Settings v")
     
     local settingsMenu = CreateFrame("Frame", nil, header)
-    settingsMenu:SetSize(160, 52)
+    settingsMenu:SetSize(185, 120)
     settingsMenu:SetPoint("TOPRIGHT", settingsBtn, "BOTTOMRIGHT", 0, -2)
     settingsMenu:SetFrameStrata("TOOLTIP")
     settingsMenu:SetToplevel(true)
@@ -776,7 +1431,7 @@ local function BuildGatherWindow()
     
     local function CreateSettingsItem(yOffset, onClick)
         local btn = CreateFrame("Button", nil, settingsMenu)
-        btn:SetSize(150, 20)
+        btn:SetSize(175, 20)
         btn:SetPoint("TOPLEFT", settingsMenu, "TOPLEFT", 5, yOffset)
         btn.highlight = btn:CreateTexture(nil, "HIGHLIGHT")
         setTextureColor(btn.highlight, 0.85, 0.70, 0.40, 0.4)
@@ -797,6 +1452,21 @@ local function BuildGatherWindow()
         if settingsMenu.updateText then settingsMenu.updateText() end
     end)
 
+    local togglePinSize = CreateSettingsItem(-27, function()
+        CyclePinSize()
+        if settingsMenu.updateText then settingsMenu.updateText() end
+    end)
+
+    local togglePinShape = CreateSettingsItem(-49, function()
+        TogglePinStyle()
+        if settingsMenu.updateText then settingsMenu.updateText() end
+    end)
+
+    local togglePinColor = CreateSettingsItem(-71, function()
+        ToggleColorByProf()
+        if settingsMenu.updateText then settingsMenu.updateText() end
+    end)
+
     StaticPopupDialogs["DAVESGATHER_CONFIRM_PURGE"] = {
         text = "Are you sure you want to delete ALL gathered item data?",
         button1 = "Yes",
@@ -804,6 +1474,7 @@ local function BuildGatherWindow()
         OnAccept = function()
             DavesGatherDB.nodes = {}
             if RefreshWorldMapPins then RefreshWorldMapPins() end
+            if RefreshMinimapPins then RefreshMinimapPins(true) end
             if gatherWindow and gatherWindow.RefreshList then
                 gatherWindow:RefreshList()
             end
@@ -813,7 +1484,7 @@ local function BuildGatherWindow()
         hideOnEscape = true,
     }
 
-    local purgeDataBtn = CreateSettingsItem(-27, function()
+    local purgeDataBtn = CreateSettingsItem(-93, function()
         settingsMenu:Hide()
         StaticPopup_Show("DAVESGATHER_CONFIRM_PURGE")
     end)
@@ -822,7 +1493,18 @@ local function BuildGatherWindow()
     settingsMenu.updateText = function()
         local isNative = DavesGatherDB and DavesGatherDB.filters and DavesGatherDB.filters.nativeTrackerStyle
         toggleNative.text:SetText((isNative and "|cff008800[x]|r " or "|cff888888[ ]|r ") .. "Native Style")
+
+        local filters = GetFilters()
+        local curSize = filters.pinSize or 12
+        togglePinSize.text:SetText("Pin Size: |cff006600" .. (PIN_SIZE_LABELS[curSize] or (curSize .. "px")) .. "|r")
+
+        local curStyle = filters.pinStyle or "dot"
+        togglePinShape.text:SetText("Pin Shape: |cff006600" .. GetShapeLabel(curStyle) .. "|r")
+
+        local curColor = filters.colorByProf ~= false
+        togglePinColor.text:SetText((curColor and "|cff008800[x]|r " or "|cff888888[ ]|r ") .. "Category Colors")
     end
+    table.insert(menuUpdateFuncs, function() if settingsMenu and settingsMenu.updateText then settingsMenu.updateText() end end)
 
     local function CheckSettingsHover()
         if not settingsBtn:IsMouseOver() and not settingsMenu:IsMouseOver() then
@@ -1546,6 +2228,7 @@ eventFrame:SetScript("OnEvent", function(self, event, unit, ...)
 
     elseif event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
         RefreshWorldMapPins()
+        if RefreshMinimapPins then RefreshMinimapPins(true) end
         if gatherWindow and gatherWindow:IsShown() then
             gatherWindow:RefreshList()
         end

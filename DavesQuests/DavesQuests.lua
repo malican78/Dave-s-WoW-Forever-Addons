@@ -91,6 +91,59 @@ local function UpdateEscapeRegistration()
 end
 
 -- =========================================================
+-- Quest Difficulty Colors (Matches In-Game Level Tiers)
+-- =========================================================
+local function GetDifficultyColor(level, questID)
+    local playerLevel = (UnitLevel and UnitLevel("player")) or 1
+    local questLevel = tonumber(level)
+
+    if (not questLevel or questLevel <= 0) and questID and C_QuestLog and C_QuestLog.GetQuestDifficultyLevel then
+        questLevel = C_QuestLog.GetQuestDifficultyLevel(questID)
+    end
+
+    if not questLevel or questLevel <= 0 then
+        questLevel = playerLevel
+    end
+
+    if GetQuestDifficultyColor then
+        local color = GetQuestDifficultyColor(questLevel)
+        if type(color) == "table" then
+            if color.r and color.g and color.b then
+                return color.r, color.g, color.b
+            elseif color.GetRGB then
+                return color:GetRGB()
+            end
+        elseif type(color) == "number" then
+            local r = color
+            local _, g, b = GetQuestDifficultyColor(questLevel)
+            if g and b then
+                return r, g, b
+            end
+        end
+    end
+
+    -- Fallback difficulty calculation:
+    -- Red: 5+ lvls above, Orange: 3-4 lvls above, Yellow: +/- 2 lvls, Green: lower, Gray: trivial
+    local diff = questLevel - playerLevel
+    if diff >= 5 then
+        return 1.00, 0.10, 0.10
+    elseif diff >= 3 then
+        return 1.00, 0.50, 0.25
+    elseif diff >= -2 then
+        return 1.00, 0.82, 0.00
+    elseif diff >= -7 then
+        return 0.25, 0.75, 0.25
+    else
+        return 0.55, 0.55, 0.55
+    end
+end
+
+local function GetDifficultyColorHex(level, questID)
+    local r, g, b = GetDifficultyColor(level, questID)
+    return string.format("|cff%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
+end
+
+-- =========================================================
 -- Hide / Restore Blizzard's Default Objective Tracker
 -- =========================================================
 local function SuppressBlizzardTracker()
@@ -187,8 +240,9 @@ end
 -- =========================================================
 local function ShowQuestObjectiveTooltip(frame, questData)
     GameTooltip:SetOwner(frame, "ANCHOR_LEFT")
-    GameTooltip:AddLine(questData.title, 1, 0.82, 0)
-    GameTooltip:AddLine(questData.header or "General", 0.7, 0.7, 0.7)
+    local r, g, b = GetDifficultyColor(questData and questData.level, questData and questData.questID)
+    GameTooltip:AddLine(string.format("[%d] %s", (questData and questData.level) or 0, (questData and questData.title) or "Quest"), r, g, b)
+    GameTooltip:AddLine((questData and questData.header) or "General", 0.7, 0.7, 0.7)
     GameTooltip:AddLine(" ")
 
     if questData.objectives then
@@ -579,13 +633,24 @@ local function BuildQuestWindow()
                 if questWindow then questWindow:RefreshQuests() end
             end)
 
-            row.itemBtn = CreateFrame("Button", nil, row, "SecureActionButtonTemplate")
+            local itemBtnName = "DavesQuestsItemBtn" .. index
+            row.itemBtn = CreateFrame("Button", itemBtnName, row, "SecureActionButtonTemplate")
             row.itemBtn:SetSize(28, 28)
             row.itemBtn:SetPoint("TOPRIGHT", row.pinBtn, "BOTTOMRIGHT", -2, -4)
+            row.itemBtn:SetFrameLevel(row:GetFrameLevel() + 15)
+            row.itemBtn:EnableMouse(true)
+            row.itemBtn:RegisterForClicks("AnyUp", "AnyDown")
             row.itemBtn:SetAttribute("type", "item")
+            row.itemBtn:SetAttribute("type1", "item")
             
             row.itemBtn.icon = row.itemBtn:CreateTexture(nil, "BACKGROUND")
             row.itemBtn.icon:SetAllPoints()
+
+            row.itemBtn.cooldown = CreateFrame("Cooldown", itemBtnName .. "Cooldown", row.itemBtn, "CooldownFrameTemplate")
+            row.itemBtn.cooldown:SetAllPoints()
+
+            row.itemBtn.count = row.itemBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
+            row.itemBtn.count:SetPoint("BOTTOMRIGHT", row.itemBtn, "BOTTOMRIGHT", -2, 2)
             
             local itemNormalTex = row.itemBtn:CreateTexture(nil, "OVERLAY")
             itemNormalTex:SetTexture("Interface\\Buttons\\UI-Quickslot2")
@@ -774,12 +839,17 @@ local function BuildQuestWindow()
         end
 
         for _, row in pairs(questRows) do
+            local r, g, b = 1, 0.82, 0
+            if row.questData then
+                r, g, b = GetDifficultyColor(row.questData.level, row.questData.questID)
+            end
+
             if isNative then
                 if row.bg then row.bg:Hide() end
                 if row.highlight then row.highlight:Hide() end
                 if row.borders then for _, t in pairs(row.borders) do t:Hide() end end
                 if row.title then
-                    row.title:SetTextColor(1, 0.82, 0)
+                    row.title:SetTextColor(r, g, b)
                     row.title:SetPoint("TOPRIGHT", row, "TOPRIGHT", -40, -8)
                 end
                 if row.pinBtn then row.pinBtn:Hide() end
@@ -792,7 +862,7 @@ local function BuildQuestWindow()
                 if row.highlight then row.highlight:Show() end
                 if row.borders then for _, t in pairs(row.borders) do t:Show() end end
                 if row.title then
-                    row.title:SetTextColor(0.50, 0.22, 0.02)
+                    row.title:SetTextColor(r, g, b)
                     row.title:SetPoint("TOPRIGHT", row, "TOPRIGHT", -125, -8)
                 end
                 if row.pinBtn then row.pinBtn:Show() end
@@ -835,24 +905,34 @@ local function BuildQuestWindow()
                     local objectives = C_QuestLog.GetQuestObjectives(qID)
                     local isComplete = C_QuestLog.IsComplete(qID)
                     
-                    local itemLink, itemIcon
+                    local logIndex = (C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(qID)) or index
+                    local itemLink, itemIcon, itemCharges
                     if GetQuestLogSpecialItemInfo then
-                        local link, texture, charges, showItemWhenComplete = GetQuestLogSpecialItemInfo(index)
+                        local link, texture, charges, showItemWhenComplete = GetQuestLogSpecialItemInfo(logIndex)
+                        if not link and logIndex ~= qID then
+                            link, texture, charges, showItemWhenComplete = GetQuestLogSpecialItemInfo(qID)
+                        end
                         if link and texture then
+                            if type(texture) == "string" and texture:find("|Hitem:") then
+                                link, texture = texture, link
+                            end
                             itemLink = link
                             itemIcon = texture
+                            itemCharges = charges
                         end
                     end
 
                     local qData = {
                         questID = qID,
+                        logIndex = logIndex,
                         title = info.title,
                         level = info.level,
                         header = currentHeader,
                         isComplete = isComplete,
                         objectives = objectives,
                         itemLink = itemLink,
-                        itemIcon = itemIcon
+                        itemIcon = itemIcon,
+                        charges = itemCharges
                     }
                     totalCount = totalCount + 1
                     
@@ -898,8 +978,11 @@ local function BuildQuestWindow()
                 local row = GetQuestRow(activeRowIndex)
                 row.questData = qData
 
-                local completedBadge = qData.isComplete and ("  " .. ICON_CHECK .. " |cff008800COMPLETED|r") or ""
-                row.title:SetText(string.format("[%d] %s%s", qData.level or 0, qData.title or "Quest", completedBadge))
+                local r, g, b = GetDifficultyColor(qData.level, qData.questID)
+                local hex = GetDifficultyColorHex(qData.level, qData.questID)
+                row.title:SetTextColor(r, g, b)
+                local completedBadge = qData.isComplete and ("  " .. ICON_CHECK .. " |cff00ff00COMPLETED|r") or ""
+                row.title:SetText(string.format("%s[%d] %s|r%s", hex, qData.level or 0, qData.title or "Quest", completedBadge))
                 
                 if DavesQuestsDB.pinnedQuests[qData.questID] then
                     row.pinBtn:SetText("Remove")
@@ -936,15 +1019,48 @@ local function BuildQuestWindow()
                     row.itemBtn:Show()
                     row.itemBtn.icon:SetTexture(qData.itemIcon)
                     row.itemBtn.itemLink = qData.itemLink
+                    
+                    if qData.charges and qData.charges > 1 then
+                        row.itemBtn.count:SetText(tostring(qData.charges))
+                        row.itemBtn.count:Show()
+                    else
+                        row.itemBtn.count:Hide()
+                    end
+
+                    if qData.logIndex and GetQuestLogSpecialItemCooldown then
+                        local start, duration, enable = GetQuestLogSpecialItemCooldown(qData.logIndex)
+                        if start and duration and duration > 0 then
+                            row.itemBtn.cooldown:SetCooldown(start, duration)
+                            row.itemBtn.cooldown:Show()
+                        else
+                            row.itemBtn.cooldown:Hide()
+                        end
+                    elseif row.itemBtn.cooldown then
+                        row.itemBtn.cooldown:Hide()
+                    end
+
                     if not InCombatLockdown() then
-                        row.itemBtn:SetAttribute("item", qData.itemLink)
+                        local itemTarget = qData.itemLink
+                        if type(itemTarget) == "string" then
+                            local parsedID = itemTarget:match("item:(%d+)")
+                            if parsedID then
+                                itemTarget = "item:" .. parsedID
+                            end
+                        end
+                        row.itemBtn:SetAttribute("type", "item")
+                        row.itemBtn:SetAttribute("type1", "item")
+                        row.itemBtn:SetAttribute("item", itemTarget)
+                        row.itemBtn:SetAttribute("item1", itemTarget)
                     end
                     row.objText:SetWidth(isNative and 275 or 250)
                 else
                     row.itemBtn:Hide()
                     row.itemBtn.itemLink = nil
+                    if row.itemBtn.cooldown then row.itemBtn.cooldown:Hide() end
+                    if row.itemBtn.count then row.itemBtn.count:Hide() end
                     if not InCombatLockdown() then
                         row.itemBtn:SetAttribute("item", nil)
+                        row.itemBtn:SetAttribute("item1", nil)
                     end
                     row.objText:SetWidth(isNative and 310 or 286)
                 end
@@ -1177,6 +1293,20 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             end
         end
         CheckForQuestProgress() -- Initialize cache on login/enter world
+    elseif event == "BAG_UPDATE_COOLDOWN" then
+        for _, row in pairs(questRows) do
+            if row:IsShown() and row.itemBtn and row.itemBtn:IsShown() and row.questData and row.questData.logIndex then
+                if GetQuestLogSpecialItemCooldown then
+                    local start, duration, enable = GetQuestLogSpecialItemCooldown(row.questData.logIndex)
+                    if start and duration and duration > 0 then
+                        row.itemBtn.cooldown:SetCooldown(start, duration)
+                        row.itemBtn.cooldown:Show()
+                    else
+                        row.itemBtn.cooldown:Hide()
+                    end
+                end
+            end
+        end
     elseif event == "PLAYER_REGEN_ENABLED" then
         if needsRefreshAfterCombat then
             needsRefreshAfterCombat = false
@@ -1204,6 +1334,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
 end)
 
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+eventFrame:RegisterEvent("BAG_UPDATE_COOLDOWN")
 
 -- =========================================================
 -- Public API: Check if an item is needed for active quests
