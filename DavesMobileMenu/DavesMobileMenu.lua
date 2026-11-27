@@ -12,10 +12,16 @@ DavesMobileMenuDB = DavesMobileMenuDB or {}
 if DavesMobileMenuDB.showMenu == nil then DavesMobileMenuDB.showMenu = true end
 if DavesMobileMenuDB.x == nil then DavesMobileMenuDB.x = 0 end
 if DavesMobileMenuDB.y == nil then DavesMobileMenuDB.y = -200 end
+if DavesMobileMenuDB.orientation == nil then DavesMobileMenuDB.orientation = "HORIZONTAL" end
+if DavesMobileMenuDB.collapseMode == nil then DavesMobileMenuDB.collapseMode = false end
 
 -- Registry of installed launchers
 local registeredButtons = {}
 local activeDockButtons = {}
+local isExpanded = true
+local collapseTimer = nil
+local RefreshMenuLayout
+local ShowQuickMenu
 
 -- =========================================================
 -- Theme Helper Functions
@@ -72,31 +78,155 @@ MenuFrame:RegisterForDrag("LeftButton")
 applyWindowBackground(MenuFrame)
 createBorder(MenuFrame, WINDOW_BORDER_COLOR, 2)
 
--- Dragging & Position Saving
+-- Dragging & Position Saving (Anchored TOPLEFT so expand/collapse never shifts the anchor icon!)
+local function SaveAnchorPosition(frame)
+    local left, top = frame:GetLeft(), frame:GetTop()
+    if left and top then
+        DavesMobileMenuDB.point = "TOPLEFT"
+        DavesMobileMenuDB.relPoint = "BOTTOMLEFT"
+        DavesMobileMenuDB.x = math.floor(left + 0.5)
+        DavesMobileMenuDB.y = math.floor(top + 0.5)
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", DavesMobileMenuDB.x, DavesMobileMenuDB.y)
+    end
+end
+
 MenuFrame:SetScript("OnDragStart", function(self)
     self:StartMoving()
 end)
 
 MenuFrame:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
-    local point, _, relPoint, x, y = self:GetPoint()
-    DavesMobileMenuDB.point = point
-    DavesMobileMenuDB.relPoint = relPoint
-    DavesMobileMenuDB.x = x
-    DavesMobileMenuDB.y = y
+    SaveAnchorPosition(self)
 end)
+
+MenuFrame:SetScript("OnMouseUp", function(self, button)
+    if button == "RightButton" and ShowQuickMenu then
+        ShowQuickMenu(self)
+    end
+end)
+
+local quickMenu
+
+-- Hover Expand / Collapse Logic
+local function IsMouseOverDock()
+    if MenuFrame:IsMouseOver() then return true end
+    if quickMenu and quickMenu:IsShown() and quickMenu:IsMouseOver() then return true end
+    for _, btn in ipairs(activeDockButtons) do
+        if btn:IsShown() and btn:IsMouseOver() then return true end
+    end
+    return false
+end
+
+local function ExpandDock()
+    if collapseTimer then collapseTimer:Cancel(); collapseTimer = nil end
+    if DavesMobileMenuDB.collapseMode and not isExpanded then
+        isExpanded = true
+        if RefreshMenuLayout then RefreshMenuLayout() end
+    end
+end
+
+local function ScheduleCollapseDock()
+    if not DavesMobileMenuDB.collapseMode then return end
+    if collapseTimer then collapseTimer:Cancel() end
+    collapseTimer = C_Timer.NewTimer(0.28, function()
+        collapseTimer = nil
+        if DavesMobileMenuDB.collapseMode and isExpanded and not IsMouseOverDock() then
+            isExpanded = false
+            if RefreshMenuLayout then RefreshMenuLayout() end
+        end
+    end)
+end
+
+MenuFrame:SetScript("OnEnter", ExpandDock)
+MenuFrame:SetScript("OnLeave", ScheduleCollapseDock)
 
 -- Layout Refresh
 local BUTTON_SIZE = 28
 local BUTTON_SPACING = 5
 local PADDING = 6
 
-local function RefreshMenuLayout()
-    local count = #registeredButtons
-    local totalWidth = PADDING + (count * BUTTON_SIZE) + (math.max(0, count - 1) * BUTTON_SPACING) + PADDING
-    local totalHeight = BUTTON_SIZE + (PADDING * 2)
+-- Master Hub Icon (shown in Single-Icon Hover Mode)
+local hubBtn = CreateFrame("Button", "DavesMobileMenuHubBtn", MenuFrame)
+hubBtn:SetSize(BUTTON_SIZE, BUTTON_SIZE)
+hubBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+hubBtn:RegisterForDrag("LeftButton")
 
-    MenuFrame:SetSize(math.max(50, totalWidth), totalHeight)
+hubBtn.icon = hubBtn:CreateTexture(nil, "ARTWORK")
+hubBtn.icon:SetAllPoints(hubBtn)
+hubBtn.icon:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
+
+hubBtn.border = hubBtn:CreateTexture(nil, "OVERLAY")
+hubBtn.border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+hubBtn.border:SetBlendMode("ADD")
+hubBtn.border:SetAlpha(0.75)
+hubBtn.border:SetPoint("TOPLEFT", hubBtn, -4, 4)
+hubBtn.border:SetPoint("BOTTOMRIGHT", hubBtn, 4, -4)
+
+hubBtn.highlight = hubBtn:CreateTexture(nil, "HIGHLIGHT")
+setTextureColor(hubBtn.highlight, 1, 0.82, 0.30, 0.3)
+hubBtn.highlight:SetAllPoints(hubBtn)
+
+hubBtn:SetScript("OnDragStart", function() MenuFrame:StartMoving() end)
+hubBtn:SetScript("OnDragStop", function()
+    MenuFrame:StopMovingOrSizing()
+    SaveAnchorPosition(MenuFrame)
+end)
+hubBtn:SetScript("OnEnter", function(self)
+    ExpandDock()
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Dave's Mobile Menu", 1, 0.82, 0)
+    GameTooltip:AddLine("Hover to expand  |  Drag to move", 0.8, 0.8, 0.8)
+    GameTooltip:AddLine("Right-Click for layout options", 0.65, 0.85, 1)
+    GameTooltip:Show()
+end)
+hubBtn:SetScript("OnLeave", function()
+    GameTooltip:Hide()
+    ScheduleCollapseDock()
+end)
+hubBtn:SetScript("OnClick", function(self, button)
+    if button == "RightButton" and ShowQuickMenu then
+        ShowQuickMenu(self)
+    else
+        if DavesMobileMenuDB.collapseMode then
+            isExpanded = not isExpanded
+            RefreshMenuLayout()
+        end
+    end
+end)
+
+RefreshMenuLayout = function()
+    local count = #registeredButtons
+    local isVertical = (DavesMobileMenuDB.orientation == "VERTICAL")
+    local collapseMode = DavesMobileMenuDB.collapseMode and true or false
+    local showAll = (not collapseMode) or isExpanded
+
+    -- Ensure TOPLEFT anchor before changing size so the icon stays stationary
+    if MenuFrame:GetLeft() and MenuFrame:GetTop() then
+        SaveAnchorPosition(MenuFrame)
+    end
+
+    local totalSlots = 0
+    if collapseMode then
+        hubBtn:ClearAllPoints()
+        hubBtn:SetPoint("TOPLEFT", MenuFrame, "TOPLEFT", PADDING, -PADDING)
+        hubBtn:Show()
+        totalSlots = showAll and (count + 1) or 1
+    else
+        hubBtn:Hide()
+        totalSlots = math.max(1, count)
+    end
+
+    local longSide = PADDING + (totalSlots * BUTTON_SIZE) + (math.max(0, totalSlots - 1) * BUTTON_SPACING) + PADDING
+    local shortSide = BUTTON_SIZE + (PADDING * 2)
+
+    if isVertical then
+        MenuFrame:SetSize(shortSide, math.max(shortSide, longSide))
+    else
+        MenuFrame:SetSize(math.max(shortSide, longSide), shortSide)
+    end
+
+    local startOffset = collapseMode and 1 or 0
 
     for i = 1, count do
         local data = registeredButtons[i]
@@ -104,6 +234,8 @@ local function RefreshMenuLayout()
         if not btn then
             btn = CreateFrame("Button", nil, MenuFrame)
             btn:SetSize(BUTTON_SIZE, BUTTON_SIZE)
+            btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            btn:RegisterForDrag("LeftButton")
 
             btn.icon = btn:CreateTexture(nil, "ARTWORK")
             btn.icon:SetAllPoints(btn)
@@ -119,16 +251,24 @@ local function RefreshMenuLayout()
             setTextureColor(btn.highlight, 1, 0.82, 0.30, 0.25)
             btn.highlight:SetAllPoints(btn)
 
+            btn:SetScript("OnDragStart", function() MenuFrame:StartMoving() end)
+            btn:SetScript("OnDragStop", function()
+                MenuFrame:StopMovingOrSizing()
+                SaveAnchorPosition(MenuFrame)
+            end)
+
             btn:SetScript("OnEnter", function(self)
+                ExpandDock()
                 if not self.data then return end
-                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetOwner(self, isVertical and "ANCHOR_RIGHT" or "ANCHOR_TOP")
                 GameTooltip:AddLine(self.data.title, 1, 0.82, 0)
-                GameTooltip:AddLine("Click to toggle", 0.7, 0.7, 0.7)
+                GameTooltip:AddLine("Left-Click to toggle  |  Right-Click for menu options", 0.7, 0.7, 0.7)
                 GameTooltip:Show()
             end)
 
             btn:SetScript("OnLeave", function()
                 GameTooltip:Hide()
+                ScheduleCollapseDock()
             end)
 
             activeDockButtons[i] = btn
@@ -137,15 +277,29 @@ local function RefreshMenuLayout()
         btn.data = data
         btn.icon:SetTexture(data.icon or 134400)
         btn:ClearAllPoints()
-        btn:SetPoint("LEFT", MenuFrame, "LEFT", PADDING + ((i - 1) * (BUTTON_SIZE + BUTTON_SPACING)), 0)
+        local slotIndex = (i - 1) + startOffset
+        local offset = PADDING + (slotIndex * (BUTTON_SIZE + BUTTON_SPACING))
+        if isVertical then
+            btn:SetPoint("TOPLEFT", MenuFrame, "TOPLEFT", PADDING, -offset)
+        else
+            btn:SetPoint("TOPLEFT", MenuFrame, "TOPLEFT", offset, -PADDING)
+        end
 
-        btn:SetScript("OnClick", function(self)
+        btn:SetScript("OnClick", function(self, mouseBtn)
+            if mouseBtn == "RightButton" then
+                if ShowQuickMenu then ShowQuickMenu(self) end
+                return
+            end
             if self.data and type(self.data.toggleFunc) == "function" then
                 self.data.toggleFunc()
             end
         end)
 
-        btn:Show()
+        if showAll then
+            btn:Show()
+        else
+            btn:Hide()
+        end
     end
 
     for i = count + 1, #activeDockButtons do
@@ -157,6 +311,85 @@ local function RefreshMenuLayout()
     else
         MenuFrame:Hide()
     end
+end
+
+-- =========================================================
+-- Quick Right-Click Context Menu (Orientation & Hover Mode)
+-- =========================================================
+ShowQuickMenu = function(anchor)
+    if not quickMenu then
+        quickMenu = CreateFrame("Frame", "DavesMobileMenuQuickMenu", UIParent, "BackdropTemplate")
+        quickMenu:SetSize(210, 96)
+        quickMenu:SetFrameStrata("FULLSCREEN_DIALOG")
+        quickMenu:SetClampedToScreen(true)
+        quickMenu:SetBackdrop({
+            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile = true, tileSize = 16, edgeSize = 12,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+        quickMenu:SetBackdropColor(0.08, 0.08, 0.10, 0.97)
+        quickMenu:SetBackdropBorderColor(WINDOW_BORDER_COLOR[1], WINDOW_BORDER_COLOR[2], WINDOW_BORDER_COLOR[3], 1)
+
+        local function MakeOpt(yOff, onClick)
+            local b = CreateFrame("Button", nil, quickMenu)
+            b:SetSize(196, 22)
+            b:SetPoint("TOPLEFT", quickMenu, "TOPLEFT", 7, yOff)
+            b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+            b.hl:SetAllPoints(b)
+            setTextureColor(b.hl, 0.35, 0.28, 0.14, 0.45)
+            b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            b.text:SetPoint("LEFT", b, "LEFT", 6, 0)
+            b:SetScript("OnClick", function()
+                onClick()
+                quickMenu:Hide()
+            end)
+            return b
+        end
+
+        quickMenu.orientBtn = MakeOpt(-8, function()
+            DavesMobileMenuDB.orientation = (DavesMobileMenuDB.orientation == "VERTICAL") and "HORIZONTAL" or "VERTICAL"
+            RefreshMenuLayout()
+        end)
+
+        quickMenu.collapseBtn = MakeOpt(-32, function()
+            DavesMobileMenuDB.collapseMode = not DavesMobileMenuDB.collapseMode
+            isExpanded = not DavesMobileMenuDB.collapseMode
+            RefreshMenuLayout()
+        end)
+
+        quickMenu.resetBtn = MakeOpt(-56, function()
+            DavesMobileMenuDB.point = "CENTER"
+            DavesMobileMenuDB.relPoint = "CENTER"
+            DavesMobileMenuDB.x = 0
+            DavesMobileMenuDB.y = -200
+            MenuFrame:ClearAllPoints()
+            MenuFrame:SetPoint("CENTER", UIParent, "CENTER", 0, -200)
+            RefreshMenuLayout()
+        end)
+
+        quickMenu:SetScript("OnLeave", function()
+            C_Timer.After(0.4, function()
+                if quickMenu:IsShown() and not quickMenu:IsMouseOver() then
+                    quickMenu:Hide()
+                end
+            end)
+        end)
+    end
+
+    if quickMenu:IsShown() then
+        quickMenu:Hide()
+        return
+    end
+
+    local isVert = (DavesMobileMenuDB.orientation == "VERTICAL")
+    quickMenu.orientBtn.text:SetText("Layout: |cffffd100" .. (isVert and "Vertical" or "Horizontal") .. "|r (Click to switch)")
+    quickMenu.collapseBtn.text:SetText((DavesMobileMenuDB.collapseMode and "|cff44ff44[x]|r " or "|cff888888[ ]|r ") .. "Single-Icon Hover Expand")
+    quickMenu.resetBtn.text:SetText("|cffaaaaaaReset Position|r")
+
+    quickMenu:ClearAllPoints()
+    quickMenu:SetPoint("BOTTOMLEFT", anchor or MenuFrame, "TOPLEFT", 0, 6)
+    quickMenu:Show()
 end
 
 -- =========================================================
@@ -276,6 +509,15 @@ local function RegisterDefaultAddons()
             end
         end)
     end
+
+    -- 10. Dave's SpellCheck (Only shows if DavesSpellCheck is active)
+    if isLoaded("DavesSpellCheck") then
+        DavesMobileMenu_RegisterAddon("DavesSpellCheck", "Dave's SpellCheck", "Interface\\Icons\\INV_Misc_Book_09", function()
+            if SlashCmdList and SlashCmdList["DAVESSPELLCHECK"] then
+                SlashCmdList["DAVESSPELLCHECK"]("")
+            end
+        end)
+    end
 end
 
 -- =========================================================
@@ -320,10 +562,39 @@ local function BuildSettingsPanel()
         end
     end)
 
+    -- Checkbox: Vertical Orientation
+    local vertCheck = CreateFrame("CheckButton", "DavesMobileMenuVertCheck", panel, checkTemplate)
+    vertCheck:SetPoint("TOPLEFT", checkBtn, "BOTTOMLEFT", 0, -10)
+    local vertText = _G[vertCheck:GetName() .. "Text"] or vertCheck:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    vertText:SetPoint("LEFT", vertCheck, "RIGHT", 4, 1)
+    vertText:SetText("Vertical Layout (Unchecked = Horizontal)")
+    vertCheck:SetScript("OnShow", function(self)
+        self:SetChecked(DavesMobileMenuDB.orientation == "VERTICAL")
+    end)
+    vertCheck:SetScript("OnClick", function(self)
+        DavesMobileMenuDB.orientation = self:GetChecked() and "VERTICAL" or "HORIZONTAL"
+        RefreshMenuLayout()
+    end)
+
+    -- Checkbox: Single-Icon Hover Expand Mode
+    local collapseCheck = CreateFrame("CheckButton", "DavesMobileMenuCollapseCheck", panel, checkTemplate)
+    collapseCheck:SetPoint("TOPLEFT", vertCheck, "BOTTOMLEFT", 0, -10)
+    local collapseText = _G[collapseCheck:GetName() .. "Text"] or collapseCheck:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    collapseText:SetPoint("LEFT", collapseCheck, "RIGHT", 4, 1)
+    collapseText:SetText("Single-Icon Mode (Expand on Mouse-Over)")
+    collapseCheck:SetScript("OnShow", function(self)
+        self:SetChecked(DavesMobileMenuDB.collapseMode and true or false)
+    end)
+    collapseCheck:SetScript("OnClick", function(self)
+        DavesMobileMenuDB.collapseMode = self:GetChecked() and true or false
+        isExpanded = not DavesMobileMenuDB.collapseMode
+        RefreshMenuLayout()
+    end)
+
     -- Reset Position Button
     local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     resetBtn:SetSize(130, 24)
-    resetBtn:SetPoint("TOPLEFT", checkBtn, "BOTTOMLEFT", 0, -16)
+    resetBtn:SetPoint("TOPLEFT", collapseCheck, "BOTTOMLEFT", 0, -16)
     resetBtn:SetText("Reset Position")
     resetBtn:SetScript("OnClick", function()
         DavesMobileMenuDB.point = "CENTER"
@@ -357,6 +628,7 @@ eventFrame:SetScript("OnEvent", function()
     MenuFrame:ClearAllPoints()
     MenuFrame:SetPoint(pt, UIParent, rpt, x, y)
 
+    isExpanded = not (DavesMobileMenuDB.collapseMode and true or false)
     RegisterDefaultAddons()
     BuildSettingsPanel()
     RefreshMenuLayout()
@@ -364,7 +636,25 @@ end)
 
 SLASH_DAVESMOBILEMENU1 = "/dmenu"
 SLASH_DAVESMOBILEMENU2 = "/davesmenu"
-SlashCmdList["DAVESMOBILEMENU"] = function()
+SlashCmdList["DAVESMOBILEMENU"] = function(msg)
+    msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+    if msg == "vertical" or msg == "v" then
+        DavesMobileMenuDB.orientation = "VERTICAL"
+        RefreshMenuLayout()
+        print("|cffffd100[Dave's Mobile Menu]|r Switched to Vertical layout.")
+        return
+    elseif msg == "horizontal" or msg == "h" then
+        DavesMobileMenuDB.orientation = "HORIZONTAL"
+        RefreshMenuLayout()
+        print("|cffffd100[Dave's Mobile Menu]|r Switched to Horizontal layout.")
+        return
+    elseif msg == "collapse" or msg == "hover" then
+        DavesMobileMenuDB.collapseMode = not DavesMobileMenuDB.collapseMode
+        isExpanded = not DavesMobileMenuDB.collapseMode
+        RefreshMenuLayout()
+        print("|cffffd100[Dave's Mobile Menu]|r Single-Icon Hover Mode: " .. (DavesMobileMenuDB.collapseMode and "ON" or "OFF"))
+        return
+    end
     DavesMobileMenuDB.showMenu = not DavesMobileMenuDB.showMenu
     if DavesMobileMenuDB.showMenu then
         MenuFrame:Show()
