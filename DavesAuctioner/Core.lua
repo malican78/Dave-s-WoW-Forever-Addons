@@ -1,56 +1,70 @@
 -- =========================================================
--- Dave's Auctioner - Core & Framework
+-- Dave's Auctioner 3.0 - Core & Tackle-Box Master UI
 -- =========================================================
 
 local addonName, DA = ...
 _G.DavesAuctioner = DA
 
--- Default Database
-local function InitDB()
-    DavesAuctionerDB = DavesAuctionerDB or {}
-    DavesAuctionerDB.prices = DavesAuctionerDB.prices or {}
-    DavesAuctionerDB.lastScanTime = DavesAuctionerDB.lastScanTime or 0
-    DavesAuctionerDB.settings = DavesAuctionerDB.settings or {
-        defaultDuration = 3, -- 3 = 24 hours
-        autoUndercut = 1,    -- 1 copper
+-- Theme Colors (Matched to Dave's Tackle Box / Dave's Suite)
+DA.BORDER_COLOR = { 0.48, 0.36, 0.22 }
+DA.GOLD_COLOR = { 1, 0.82, 0.30 }
+DA.MUTED_GOLD = { 0.95, 0.82, 0.48 }
+
+function DA.SetTexColor(tex, r, g, b, a)
+    tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+    tex:SetVertexColor(r, g, b, a or 1)
+end
+
+function DA.CreateBorder(frame, color, thickness)
+    thickness = thickness or 2
+    color = color or DA.BORDER_COLOR
+    local sides = {
+        { "TOPLEFT", "TOPRIGHT", true },
+        { "BOTTOMLEFT", "BOTTOMRIGHT", true },
+        { "TOPLEFT", "BOTTOMLEFT", false },
+        { "TOPRIGHT", "BOTTOMRIGHT", false },
     }
-end
-
-local eventFrame = CreateFrame("Frame")
-eventFrame:RegisterEvent("ADDON_LOADED")
-eventFrame:SetScript("OnEvent", function(self, event, arg1)
-    if event == "ADDON_LOADED" and arg1 == addonName then
-        InitDB()
-        
-        -- Register with Dave's Mobile Menu if present
-        if type(DavesMobileMenu_RegisterAddon) == "function" then
-            DavesMobileMenu_RegisterAddon("DavesAuctioner", "Dave's Auctioner", 133784, function()
-                print("|cff00ff00Dave's Auctioner:|r Open any Auctioneer at an Auction House to trade!")
-            end)
-        end
-    end
-end)
-
--- Slash Commands
-SLASH_DAVESAUCTIONER1 = "/dauction"
-SLASH_DAVESAUCTIONER2 = "/da"
-SlashCmdList["DAVESAUCTIONER"] = function(msg)
-    local cmd = msg and msg:lower():match("^%s*(.-)%s*$")
-    if cmd == "scan" then
-        if DA.StartFullScan then DA.StartFullScan() end
-    elseif cmd == "clear" then
-        DavesAuctionerDB.prices = {}
-        print("|cff00ff00Dave's Auctioner:|r Market price database cleared.")
-    else
-        print("|cff00ff00Dave's Auctioner 2.0|r commands:")
-        print("  |cff00ff00/da scan|r - Start full market scan (when at AH)")
-        print("  |cff00ff00/da clear|r - Clear cached price database")
+    for _, s in ipairs(sides) do
+        local t = frame:CreateTexture(nil, "BORDER")
+        DA.SetTexColor(t, color[1], color[2], color[3], 1)
+        t:SetPoint(s[1], frame, s[1])
+        t:SetPoint(s[2], frame, s[2])
+        if s[3] then t:SetHeight(thickness) else t:SetWidth(thickness) end
     end
 end
 
--- =========================================================
--- Currency Formatter
--- =========================================================
+function DA.ApplyBackdrop(frame)
+    local bg = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
+    bg:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Background")
+    bg:SetAllPoints(frame)
+    if bg.SetHorizTile then bg:SetHorizTile(true) end
+    if bg.SetVertTile then bg:SetVertTile(true) end
+    frame._bg = bg
+end
+
+-- Safe Item Info Helpers (Modern 11.x / 12.x / Forever 1.60.1)
+function DA.GetItemInfo(item)
+    if C_Item and C_Item.GetItemInfo then return C_Item.GetItemInfo(item) end
+    if GetItemInfo then return GetItemInfo(item) end
+    return nil
+end
+
+function DA.GetItemIcon(itemID)
+    if C_Item and C_Item.GetItemIconByID then return C_Item.GetItemIconByID(itemID) end
+    if GetItemIcon then return GetItemIcon(itemID) end
+    return "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+
+function DA.GetQualityHex(quality)
+    if not quality then return "ffffffff" end
+    local fn = (C_Item and C_Item.GetItemQualityColor) or GetItemQualityColor
+    if fn then
+        local _, _, _, hex = fn(quality)
+        if hex then return hex end
+    end
+    return "ffffffff"
+end
+
 function DA.FormatMoney(copper)
     if not copper or copper == 0 then return "|cffeda55f0c|r" end
     copper = math.floor(copper)
@@ -65,175 +79,231 @@ function DA.FormatMoney(copper)
 end
 
 -- =========================================================
--- Smart Price Retriever (AH Cache -> Auctionator -> Fair Fallback)
+-- Database Initialization
 -- =========================================================
-function DA.GetPrice(itemID)
-    if not itemID then return nil, false end
-    
-    -- 1. Check Dave's own scanned market prices
-    if DavesAuctionerDB and DavesAuctionerDB.prices and DavesAuctionerDB.prices[itemID] and DavesAuctionerDB.prices[itemID] > 0 then
-        return DavesAuctionerDB.prices[itemID], true
+local function InitDB()
+    DavesAuctionerDB = DavesAuctionerDB or {}
+    DavesAuctionerDB.prices = DavesAuctionerDB.prices or {}
+    DavesAuctionerDB.avgPrices = DavesAuctionerDB.avgPrices or {}
+    DavesAuctionerDB.ignored = DavesAuctionerDB.ignored or {}
+    DavesAuctionerDB.lastScanTime = DavesAuctionerDB.lastScanTime or 0
+    if not DavesAuctionerDB.shoppingLists or #DavesAuctionerDB.shoppingLists == 0 then
+        DavesAuctionerDB.shoppingLists = {
+            { name = "Consumables & Mats", items = { "Linen Cloth", "Copper Ore", "Healing Potion" } },
+            { name = "Recipes & Gear",     items = { "Recipe:", "Pattern:", "Formula:" } },
+        }
     end
-    
-    -- 2. Inter-addon bridge: Check Auctionator's database if installed
+end
+
+function DA.RecordPrice(itemID, unitPrice)
+    if not itemID or not unitPrice or unitPrice <= 0 then return end
+    InitDB()
+    unitPrice = math.floor(unitPrice)
+    DavesAuctionerDB.prices[itemID] = unitPrice
+    local oldAvg = DavesAuctionerDB.avgPrices[itemID]
+    if oldAvg and oldAvg > 0 then
+        DavesAuctionerDB.avgPrices[itemID] = math.floor((oldAvg * 0.70) + (unitPrice * 0.30))
+    else
+        DavesAuctionerDB.avgPrices[itemID] = unitPrice
+    end
+end
+
+function DA.GetPrice(itemID)
+    if not itemID then return nil, false, nil end
+    InitDB()
+    local avg = DavesAuctionerDB.avgPrices[itemID]
+    if DavesAuctionerDB.prices[itemID] and DavesAuctionerDB.prices[itemID] > 0 then
+        return DavesAuctionerDB.prices[itemID], true, avg
+    end
     if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
         local p = Auctionator.API.v1.GetAuctionPriceByItemID("DavesAuctioner", itemID)
         if p and p > 0 then
-            DavesAuctionerDB.prices[itemID] = p
-            return p, true
+            DA.RecordPrice(itemID, p)
+            return p, true, DavesAuctionerDB.avgPrices[itemID]
         end
     end
-    
-    -- 3. Fallback calculation for rare unlisted recipes, gear, or quest items
-    local sellPrice, quality
-    if C_Item and C_Item.GetItemInfo then
-        local _, _, q, _, _, _, _, _, _, _, sp = C_Item.GetItemInfo(itemID)
-        quality, sellPrice = q, sp
-    elseif GetItemInfo then
-        local _, _, q, _, _, _, _, _, _, _, sp = GetItemInfo(itemID)
-        quality, sellPrice = q, sp
-    end
-    
-    local fallback = nil
+    local _, _, quality, _, _, _, _, _, _, _, sellPrice = DA.GetItemInfo(itemID)
+    local fb = nil
     if sellPrice and sellPrice > 0 then
-        fallback = math.max(sellPrice * 3, 2000)
+        fb = math.max(sellPrice * 3, 2000)
     elseif quality then
-        if quality >= 4 then fallback = 250000      -- Epic: 25g
-        elseif quality == 3 then fallback = 50000   -- Rare: 5g
-        elseif quality == 2 then fallback = 10000   -- Uncommon: 1g
-        elseif quality >= 1 then fallback = 2500    -- Common: 25s
+        if quality >= 4 then fb = 250000
+        elseif quality == 3 then fb = 50000
+        elseif quality == 2 then fb = 10000
+        elseif quality >= 1 then fb = 2500
         end
-    else
-        fallback = 5000 -- 50s
     end
-    
-    return fallback or 5000, false -- false denotes estimated/fallback price
+    return fb or 5000, false, avg
 end
 
 -- =========================================================
--- Master Frame & Tab Integration
+-- Startup & Slash Commands
+-- =========================================================
+local bootFrame = CreateFrame("Frame")
+bootFrame:RegisterEvent("ADDON_LOADED")
+bootFrame:SetScript("OnEvent", function(_, event, arg1)
+    if event == "ADDON_LOADED" and arg1 == addonName then
+        InitDB()
+        if type(DavesMobileMenu_RegisterAddon) == "function" then
+            DavesMobileMenu_RegisterAddon("DavesAuctioner", "Dave's Auctioner", "Interface\\Icons\\INV_Hammer_04", function()
+                print("|cffffd100[Dave's Auctioner]|r Open any Auctioneer to use Rapid Sell, Undercut Checker & Shopping Lists!")
+            end)
+        end
+    end
+end)
+
+SLASH_DAVESAUCTIONER1 = "/dauction"
+SLASH_DAVESAUCTIONER2 = "/da"
+SlashCmdList["DAVESAUCTIONER"] = function(msg)
+    local cmd = msg and msg:lower():match("^%s*(.-)%s*$")
+    if cmd == "scan" then
+        if DA.StartFullScan then DA.StartFullScan() end
+    elseif cmd == "clear" then
+        InitDB()
+        DavesAuctionerDB.prices = {}
+        DavesAuctionerDB.avgPrices = {}
+        print("|cffffd100[Dave's Auctioner]|r Market price database cleared.")
+    else
+        print("|cffffd100[Dave's Auctioner 3.0]|r Commands: |cffffffff/da scan|r | |cffffffff/da clear|r")
+    end
+end
+
+-- =========================================================
+-- Master Tackle-Box-Styled AH Tab Frame
 -- =========================================================
 local ahFrame = CreateFrame("Frame")
 ahFrame:RegisterEvent("AUCTION_HOUSE_SHOW")
 ahFrame:RegisterEvent("AUCTION_HOUSE_CLOSED")
 
-ahFrame:SetScript("OnEvent", function(self, event)
+ahFrame:SetScript("OnEvent", function(_, event)
+    if event == "AUCTION_HOUSE_CLOSED" then
+        if DA.MasterFrame then DA.MasterFrame:Hide() end
+        if DA.TabButton then DA.TabButton:UnlockHighlight() end
+        return
+    end
+
     if event == "AUCTION_HOUSE_SHOW" then
-        local parent = AuctionFrame or AuctionHouseFrame
+        local parent = AuctionHouseFrame or AuctionFrame
         if not parent or DA.MasterFrame then return end
-        
-        -- Master Content Frame (Opaque dark canvas that covers native sub-panels)
+
         local master = CreateFrame("Frame", "DavesAuctionerMasterFrame", parent)
-        master:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, -30)
-        master:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -34, 38)
+        master:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -26)
+        master:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -12, 34)
         master:SetFrameStrata("HIGH")
         master:SetFrameLevel(parent:GetFrameLevel() + 50)
+        master:EnableMouse(true)
+        DA.ApplyBackdrop(master)
+        DA.CreateBorder(master, DA.BORDER_COLOR, 2)
         master:Hide()
         DA.MasterFrame = master
 
-        -- Solid opaque background so native AH elements never bleed through
-        local bg = master:CreateTexture(nil, "BACKGROUND", nil, -8)
-        bg:SetAllPoints()
-        bg:SetColorTexture(0.08, 0.08, 0.08, 1.0)
-
-        -- Header Bar
+        -- Header Bar (40px, Tackle-Box Style)
         local header = CreateFrame("Frame", nil, master)
-        header:SetPoint("TOPLEFT", master, "TOPLEFT", 0, 0)
-        header:SetPoint("TOPRIGHT", master, "TOPRIGHT", 0, 0)
-        header:SetHeight(42)
+        header:SetPoint("TOPLEFT", master, "TOPLEFT", 4, -4)
+        header:SetPoint("TOPRIGHT", master, "TOPRIGHT", -4, -4)
+        header:SetHeight(40)
+        DA.ApplyBackdrop(header)
+        DA.CreateBorder(header, DA.BORDER_COLOR, 2)
 
-        local headerBg = header:CreateTexture(nil, "BACKGROUND")
-        headerBg:SetAllPoints()
-        headerBg:SetColorTexture(0.12, 0.12, 0.12, 1.0)
-        
         local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        title:SetPoint("LEFT", header, "LEFT", 10, 0)
-        title:SetText("|cff00ff00Dave's|r Auctioner")
+        title:SetPoint("LEFT", header, "LEFT", 12, 0)
+        title:SetText("|cffffd100Dave's|r Auctioner")
 
-        -- Mode Switch: Sell Mode
-        local sellBtn = CreateFrame("Button", "DavesAuctionerSellModeBtn", header, "UIPanelButtonTemplate")
-        sellBtn:SetSize(85, 24)
-        sellBtn:SetPoint("LEFT", title, "RIGHT", 25, 0)
-        sellBtn:SetText("Quick Sell")
+        -- 3 Focused Superpower Tabs
+        local tabSell = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
+        tabSell:SetSize(96, 24)
+        tabSell:SetPoint("LEFT", title, "RIGHT", 20, 0)
+        tabSell:SetText("Rapid Sell")
 
-        -- Mode Switch: Buy Mode
-        local buyBtn = CreateFrame("Button", "DavesAuctionerBuyModeBtn", header, "UIPanelButtonTemplate")
-        buyBtn:SetSize(85, 24)
-        buyBtn:SetPoint("LEFT", sellBtn, "RIGHT", 6, 0)
-        buyBtn:SetText("Search & Buy")
+        local tabUndercut = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
+        tabUndercut:SetSize(102, 24)
+        tabUndercut:SetPoint("LEFT", tabSell, "RIGHT", 6, 0)
+        tabUndercut:SetText("Undercuts")
 
-        -- Scan Market Button (Full server replication with cooldown)
+        local tabShop = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
+        tabShop:SetSize(108, 24)
+        tabShop:SetPoint("LEFT", tabUndercut, "RIGHT", 6, 0)
+        tabShop:SetText("Shopping Lists")
+
+        -- Right Side: Scan Market + Scan Bags
         local scanBtn = CreateFrame("Button", "DavesAuctionerFullScanBtn", header, "UIPanelButtonTemplate")
-        scanBtn:SetSize(95, 24)
+        scanBtn:SetSize(102, 24)
         scanBtn:SetPoint("RIGHT", header, "RIGHT", -10, 0)
         scanBtn:SetText("Scan Market")
+        scanBtn:SetScript("OnClick", function() if DA.StartFullScan then DA.StartFullScan() end end)
         DA.ScanButton = scanBtn
 
-        -- Scan Bags Button (No cooldown! Scans items currently in bags)
         local scanBagsBtn = CreateFrame("Button", "DavesAuctionerScanBagsBtn", header, "UIPanelButtonTemplate")
-        scanBagsBtn:SetSize(85, 24)
+        scanBagsBtn:SetSize(86, 24)
         scanBagsBtn:SetPoint("RIGHT", scanBtn, "LEFT", -6, 0)
         scanBagsBtn:SetText("Scan Bags")
+        scanBagsBtn:SetScript("OnClick", function() if DA.StartBagScan then DA.StartBagScan() end end)
         DA.ScanBagsButton = scanBagsBtn
 
-        scanBagsBtn:SetScript("OnClick", function()
-            if DA.StartBagScan then
-                DA.StartBagScan()
+        local ticker = 0
+        header:SetScript("OnUpdate", function(_, elapsed)
+            ticker = ticker + elapsed
+            if ticker >= 1.0 then
+                ticker = 0
+                if DA.UpdateScanButtonState then DA.UpdateScanButtonState() end
             end
         end)
 
-        -- Cooldown Updater on Header
-        local tickerTime = 0
-        header:SetScript("OnUpdate", function(self, elapsed)
-            tickerTime = tickerTime + elapsed
-            if tickerTime > 1.0 then
-                tickerTime = 0
-                if DA.UpdateScanButtonState then
-                    DA.UpdateScanButtonState()
-                end
-            end
-        end)
-
-        scanBtn:SetScript("OnClick", function()
-            if DA.StartFullScan then
-                DA.StartFullScan()
-            end
-        end)
-
-        -- Mode Switch Logic
+        -- Mode Switching
         function DA.SetMode(mode)
-            if mode == "SELL" then
-                sellBtn:LockHighlight()
-                buyBtn:UnlockHighlight()
-                if DavesAuctionerSellFrame then DavesAuctionerSellFrame:Show() end
-                if DavesAuctionerBuyFrame then DavesAuctionerBuyFrame:Hide() end
+            tabSell:UnlockHighlight()
+            tabUndercut:UnlockHighlight()
+            tabShop:UnlockHighlight()
+            if DA.RapidSellFrame then DA.RapidSellFrame:Hide() end
+            if DA.UndercutFrame then DA.UndercutFrame:Hide() end
+            if DA.ShoppingFrame then DA.ShoppingFrame:Hide() end
+
+            if mode == "UNDERCUT" then
+                tabUndercut:LockHighlight()
+                if DA.UndercutFrame then DA.UndercutFrame:Show() end
+                if DA.RefreshUndercuts then DA.RefreshUndercuts() end
+            elseif mode == "SHOP" then
+                tabShop:LockHighlight()
+                if DA.ShoppingFrame then DA.ShoppingFrame:Show() end
+                if DA.RefreshShoppingUI then DA.RefreshShoppingUI() end
             else
-                buyBtn:LockHighlight()
-                sellBtn:UnlockHighlight()
-                if DavesAuctionerSellFrame then DavesAuctionerSellFrame:Hide() end
-                if DavesAuctionerBuyFrame then DavesAuctionerBuyFrame:Show() end
+                tabSell:LockHighlight()
+                if DA.RapidSellFrame then DA.RapidSellFrame:Show() end
+                if DA.RefreshRapidSellGrid then DA.RefreshRapidSellGrid() end
             end
         end
 
-        sellBtn:SetScript("OnClick", function() DA.SetMode("SELL") end)
-        buyBtn:SetScript("OnClick", function() DA.SetMode("BUY") end)
+        tabSell:SetScript("OnClick", function() DA.SetMode("SELL") end)
+        tabUndercut:SetScript("OnClick", function() DA.SetMode("UNDERCUT") end)
+        tabShop:SetScript("OnClick", function() DA.SetMode("SHOP") end)
 
         master:SetScript("OnShow", function()
             DA.SetMode("SELL")
             if DA.UpdateScanButtonState then DA.UpdateScanButtonState() end
         end)
 
-        -- Create Bottom Tab (Clean attachment)
+        -- Bottom Tab Button on Blizzard AH
         local tabBtn = CreateFrame("Button", "DavesAuctionerTab", parent, "UIPanelButtonTemplate")
-        tabBtn:SetSize(90, 24)
+        tabBtn:SetSize(96, 24)
         tabBtn:SetText("Dave's AH")
-        
         if parent.AuctionsTab then
-            tabBtn:SetPoint("LEFT", parent.AuctionsTab, "RIGHT", 5, 0)
+            tabBtn:SetPoint("LEFT", parent.AuctionsTab, "RIGHT", 6, 0)
         elseif _G[parent:GetName() .. "Tab3"] then
-            tabBtn:SetPoint("LEFT", _G[parent:GetName() .. "Tab3"], "RIGHT", 5, 0)
+            tabBtn:SetPoint("LEFT", _G[parent:GetName() .. "Tab3"], "RIGHT", 6, 0)
         else
             tabBtn:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", 260, -28)
+        end
+        DA.TabButton = tabBtn
+
+        local function HideNativePanels()
+            if parent.BrowseResultsFrame then parent.BrowseResultsFrame:Hide() end
+            if parent.ItemSellFrame then parent.ItemSellFrame:Hide() end
+            if parent.CommoditiesSellFrame then parent.CommoditiesSellFrame:Hide() end
+            if parent.AuctionsFrame then parent.AuctionsFrame:Hide() end
+            if parent.ItemBuyFrame then parent.ItemBuyFrame:Hide() end
+            if parent.CommoditiesBuyFrame then parent.CommoditiesBuyFrame:Hide() end
+            if parent.SearchBar then parent.SearchBar:Hide() end
+            if parent.CategoriesList then parent.CategoriesList:Hide() end
         end
 
         tabBtn:SetScript("OnClick", function()
@@ -243,42 +313,18 @@ ahFrame:SetScript("OnEvent", function(self, event)
                 if parent.BuyTab then parent.BuyTab:Click() end
                 return
             end
-            
-            -- Hide ALL native Modern & Classic AH views so nothing bleeds through
-            if AuctionFrameBrowse then AuctionFrameBrowse:Hide() end
-            if AuctionFrameBid then AuctionFrameBid:Hide() end
-            if AuctionFrameAuctions then AuctionFrameAuctions:Hide() end
-            if parent.BrowseResultsFrame then parent.BrowseResultsFrame:Hide() end
-            if parent.ItemSellFrame then parent.ItemSellFrame:Hide() end
-            if parent.CommoditiesSellFrame then parent.CommoditiesSellFrame:Hide() end
-            if parent.AuctionsFrame then parent.AuctionsFrame:Hide() end
-            if parent.ItemBuyFrame then parent.ItemBuyFrame:Hide() end
-            if parent.CommoditiesBuyFrame then parent.CommoditiesBuyFrame:Hide() end
-            if parent.SearchBar then parent.SearchBar:Hide() end
-            if parent.CategoriesList then parent.CategoriesList:Hide() end
-            
+            HideNativePanels()
             tabBtn:LockHighlight()
             master:Show()
         end)
 
-        -- Hook native tabs so Dave's view hides and unlocks highlight when clicked
-        for i = 1, 4 do
-            local tab = _G[parent:GetName() .. "Tab" .. i]
-            if tab and tab ~= tabBtn then
-                tab:HookScript("OnClick", function()
-                    if master:IsShown() then
-                        master:Hide()
-                        tabBtn:UnlockHighlight()
-                    end
-                end)
-            end
-        end
-        if parent.BuyTab then parent.BuyTab:HookScript("OnClick", function() if master:IsShown() then master:Hide(); tabBtn:UnlockHighlight() end end) end
-        if parent.SellTab then parent.SellTab:HookScript("OnClick", function() if master:IsShown() then master:Hide(); tabBtn:UnlockHighlight() end end) end
-        if parent.AuctionsTab then parent.AuctionsTab:HookScript("OnClick", function() if master:IsShown() then master:Hide(); tabBtn:UnlockHighlight() end end) end
+        if parent.BuyTab then parent.BuyTab:HookScript("OnClick", function() master:Hide(); tabBtn:UnlockHighlight() end) end
+        if parent.SellTab then parent.SellTab:HookScript("OnClick", function() master:Hide(); tabBtn:UnlockHighlight() end) end
+        if parent.AuctionsTab then parent.AuctionsTab:HookScript("OnClick", function() master:Hide(); tabBtn:UnlockHighlight() end) end
 
-        -- Initialize Sub-Panels
-        if DA.InitSellTab then DA.InitSellTab(master) end
-        if DA.InitBuyTab then DA.InitBuyTab(master) end
+        -- Build the 3 Sub-Tabs
+        if DA.InitRapidSellTab then DA.InitRapidSellTab(master) end
+        if DA.InitUndercutTab then DA.InitUndercutTab(master) end
+        if DA.InitShoppingTab then DA.InitShoppingTab(master) end
     end
 end)

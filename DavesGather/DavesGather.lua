@@ -1,4 +1,4 @@
-local addonName, addon = ...
+﻿local addonName, addon = ...
 
 -- =========================================================
 -- Theme & Color Palette (Matched to Dave's Notes & Bags)
@@ -236,7 +236,7 @@ local function ExportGroupedNodeToDavesNotes(itemData)
     table.insert(lines, "Locations Found:")
 
     for _, loc in ipairs(itemData.locations) do
-        table.insert(lines, string.format(" • %s: %s (x%d)", loc.zone, loc.subZone, loc.count))
+        table.insert(lines, string.format(" â€¢ %s: %s (x%d)", loc.zone, loc.subZone, loc.count))
     end
 
     local action = DavesNotes_AddItemInfo(title, table.concat(lines, "\n"))
@@ -482,7 +482,7 @@ local function GetMapPin(index)
                 iconStr = string.format("|T%s:20:20:0:0|t ", tostring(self.nodeData.icon))
             end
             GameTooltip:AddLine(iconStr .. self.nodeData.name, 1, 0.85, 0.20)
-            GameTooltip:AddLine("● " .. prof, profColor[1], profColor[2], profColor[3])
+            GameTooltip:AddLine("â— " .. prof, profColor[1], profColor[2], profColor[3])
             if self.nodeData.subZone and self.nodeData.subZone ~= "" then
                 GameTooltip:AddLine("Location: " .. self.nodeData.subZone, 0.95, 0.82, 0.48)
             end
@@ -736,7 +736,7 @@ local function GetMinimapPin(index)
                 iconStr = string.format("|T%s:20:20:0:0|t ", tostring(self.nodeData.icon))
             end
             GameTooltip:AddLine(iconStr .. self.nodeData.name, 1, 0.85, 0.20)
-            GameTooltip:AddLine("● " .. prof, profColor[1], profColor[2], profColor[3])
+            GameTooltip:AddLine("â— " .. prof, profColor[1], profColor[2], profColor[3])
             if self.nodeData.subZone and self.nodeData.subZone ~= "" then
                 GameTooltip:AddLine("Location: " .. self.nodeData.subZone, 0.95, 0.82, 0.48)
             end
@@ -1324,794 +1324,334 @@ end
 -- Browser Window (Consolidated Item List)
 -- =========================================================
 local function BuildGatherWindow()
-    local function UpdateNativeStyle()
-        local isNative = DavesGatherDB and DavesGatherDB.filters and DavesGatherDB.filters.nativeTrackerStyle
-        if not gatherWindow then return end
-
-        if isNative then
-            if gatherWindow.background then gatherWindow.background:Hide() end
-            if gatherWindow.borders then for _, t in pairs(gatherWindow.borders) do t:Hide() end end
-            if gatherWindow.header then
-                if gatherWindow.header.background then gatherWindow.header.background:Hide() end
-                if gatherWindow.header.borders then for _, t in pairs(gatherWindow.header.borders) do t:Hide() end end
-            end
-            if gatherWindow.filterBar then gatherWindow.filterBar:Hide() end
-            if gatherWindow.scroll then gatherWindow.scroll:SetPoint("TOPLEFT", gatherWindow.header, "BOTTOMLEFT", 8, -6) end
-            if gatherWindow.subTitle then gatherWindow.subTitle:Hide() end
-        else
-            if gatherWindow.background then gatherWindow.background:Show() end
-            if gatherWindow.borders then for _, t in pairs(gatherWindow.borders) do t:Show() end end
-            if gatherWindow.header then
-                if gatherWindow.header.background then gatherWindow.header.background:Show() end
-                if gatherWindow.header.borders then for _, t in pairs(gatherWindow.header.borders) do t:Show() end end
-            end
-            if gatherWindow.filterBar then gatherWindow.filterBar:Show() end
-            if gatherWindow.scroll then gatherWindow.scroll:SetPoint("TOPLEFT", gatherWindow.filterBar, "BOTTOMLEFT", 8, -6) end
-            if gatherWindow.subTitle then gatherWindow.subTitle:Show() end
-        end
-
-        for _, row in pairs(nodeRows) do
-            if isNative then
-                if row.bg then row.bg:Hide() end
-                if row.highlight then row.highlight:Hide() end
-                if row.borders then for _, t in pairs(row.borders) do t:Hide() end end
-                if row.name then row.name:SetTextColor(1, 0.82, 0) end
-                if row.locations then row.locations:SetTextColor(0.8, 0.8, 0.8) end
-                if row.totalCount then row.totalCount:SetTextColor(0.8, 0.8, 0.8) end
-                if row.category then row.category:SetTextColor(0.6, 0.6, 0.6) end
-            else
-                if row.bg then row.bg:Show() end
-                if row.highlight then row.highlight:Show() end
-                if row.borders then for _, t in pairs(row.borders) do t:Show() end end
-                if row.name then row.name:SetTextColor(0.50, 0.22, 0.02) end
-                if row.locations then row.locations:SetTextColor(0.18, 0.15, 0.10) end
-                if row.totalCount then row.totalCount:SetTextColor(0.35, 0.25, 0.15) end
-                if row.category then row.category:SetTextColor(0.45, 0.35, 0.25) end
-            end
-        end
-    end
     local frame = CreateFrame("Frame", "DavesGatherFrame", UIParent)
-    frame:SetSize(420, 500)
-    frame:SetPoint("CENTER", UIParent, "CENTER", 50, 0)
+    frame:SetSize(560, 420)
+    frame:SetPoint("CENTER", UIParent, "CENTER", 40, 20)
     frame:SetFrameStrata("DIALOG")
     frame:SetToplevel(true)
     frame:SetMovable(true)
     frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
     frame:SetClampedToScreen(true)
     applyWindowBackground(frame)
     frame.borders = createBorder(frame, WINDOW_BORDER_COLOR, 3)
     registerEscapeFrame("DavesGatherFrame")
 
     frame:SetScript("OnMouseDown", function() frame:Raise() end)
+    frame:SetScript("OnDragStart", function(self) self:Raise(); self:StartMoving() end)
+    frame:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 
-    -- Header Panel
+    -- Header Bar (40px, Matched to Dave's Tackle Box)
     local header = CreateFrame("Frame", nil, frame)
     frame.header = header
     header:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4)
     header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -4)
-    header:SetHeight(38)
+    header:SetHeight(40)
     applyWindowBackground(header)
     header.borders = createBorder(header, WINDOW_BORDER_COLOR, 2)
     makeDraggableRegion(header, frame)
 
-    local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", header, "TOPLEFT", 12, -6)
-    title:SetText("Dave's Gather")
+    local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("LEFT", header, "LEFT", 12, 0)
+    title:SetText("|cff44dd66Dave's|r Gather")
     title:SetTextColor(GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
 
-    frame.subTitle = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    frame.subTitle:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 12, 5)
-    frame.subTitle:SetTextColor(MUTED_GOLD_COLOR[1], MUTED_GOLD_COLOR[2], MUTED_GOLD_COLOR[3])
-
     local close = CreateFrame("Button", nil, header, "UIPanelCloseButton")
-    close:SetPoint("RIGHT", header, "RIGHT", -6, 0)
+    close:SetPoint("RIGHT", header, "RIGHT", -4, 0)
     close:SetScript("OnClick", function() frame:Hide() end)
 
-    local optionsBtn, optionsMenu = CreateMapPinsDropdown(frame, close, "RIGHT", "LEFT", -4, 0)
+    -- Map Pins Dropdown (Preserves all filters, shapes, sizes & minimap toggle)
+    local optionsBtn, optionsMenu = CreateMapPinsDropdown(frame, close, "RIGHT", "LEFT", -6, 0)
     optionsBtn:SetParent(header)
-    
-    local settingsBtn = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
-    settingsBtn:SetSize(85, 22)
-    settingsBtn:SetPoint("RIGHT", optionsBtn, "LEFT", -4, 0)
-    settingsBtn:SetText("Settings v")
-    
-    local settingsMenu = CreateFrame("Frame", nil, header)
-    settingsMenu:SetSize(185, 120)
-    settingsMenu:SetPoint("TOPRIGHT", settingsBtn, "BOTTOMRIGHT", 0, -2)
-    settingsMenu:SetFrameStrata("TOOLTIP")
-    settingsMenu:SetToplevel(true)
-    settingsMenu:SetFrameLevel(250)
-    settingsMenu:EnableMouse(true)
-    
-    settingsMenu.solidBg = settingsMenu:CreateTexture(nil, "BACKGROUND", nil, -8)
-    setTextureColor(settingsMenu.solidBg, 0.98, 0.95, 0.86, 1.0)
-    settingsMenu.solidBg:SetAllPoints(settingsMenu)
-    createBorder(settingsMenu, WINDOW_BORDER_COLOR, 2)
-    settingsMenu:Hide()
-    
-    local function CreateSettingsItem(yOffset, onClick)
-        local btn = CreateFrame("Button", nil, settingsMenu)
-        btn:SetSize(175, 20)
-        btn:SetPoint("TOPLEFT", settingsMenu, "TOPLEFT", 5, yOffset)
-        btn.highlight = btn:CreateTexture(nil, "HIGHLIGHT")
-        setTextureColor(btn.highlight, 0.85, 0.70, 0.40, 0.4)
-        btn.highlight:SetAllPoints(btn)
-        btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        btn.text:SetPoint("LEFT", btn, "LEFT", 6, 0)
-        btn.text:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
-        btn.text:SetJustifyH("LEFT")
-        btn.text:SetTextColor(0.12, 0.09, 0.05)
-        btn:SetScript("OnClick", onClick)
-        return btn
-    end
 
-    local toggleNative = CreateSettingsItem(-5, function()
-        DavesGatherDB.filters = DavesGatherDB.filters or {}
-        DavesGatherDB.filters.nativeTrackerStyle = not DavesGatherDB.filters.nativeTrackerStyle
-        UpdateNativeStyle()
-        if settingsMenu.updateText then settingsMenu.updateText() end
+    -- Tabs Row (By Zone / By Resource)
+    local activeTab = "ZONE"
+    local selectedKey = nil
+    local leftRows = {}
+    local rightRows = {}
+
+    local zoneTab = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    zoneTab:SetSize(110, 24)
+    zoneTab:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 6, -8)
+    zoneTab:SetText("By Zone")
+
+    local resTab = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    resTab:SetSize(110, 24)
+    resTab:SetPoint("LEFT", zoneTab, "RIGHT", 6, 0)
+    resTab:SetText("By Resource")
+
+    local statsLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    statsLabel:SetPoint("RIGHT", frame, "TOPRIGHT", -14, -56)
+    statsLabel:SetTextColor(MUTED_GOLD_COLOR[1], MUTED_GOLD_COLOR[2], MUTED_GOLD_COLOR[3])
+    frame.statsLabel = statsLabel
+
+    zoneTab:SetScript("OnClick", function()
+        activeTab = "ZONE"
+        selectedKey = nil
+        frame:RefreshList()
+    end)
+    resTab:SetScript("OnClick", function()
+        activeTab = "RESOURCE"
+        selectedKey = nil
+        frame:RefreshList()
     end)
 
-    local togglePinSize = CreateSettingsItem(-27, function()
-        CyclePinSize()
-        if settingsMenu.updateText then settingsMenu.updateText() end
+    -- Left List Panel (InsetFrameTemplate)
+    local leftPane = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
+    leftPane:SetPoint("TOPLEFT", zoneTab, "BOTTOMLEFT", 0, -8)
+    leftPane:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 10, 10)
+    leftPane:SetWidth(215)
+
+    local leftScroll = CreateFrame("ScrollFrame", nil, leftPane)
+    leftScroll:SetPoint("TOPLEFT", leftPane, "TOPLEFT", 6, -6)
+    leftScroll:SetPoint("BOTTOMRIGHT", leftPane, "BOTTOMRIGHT", -6, 6)
+    local leftContent = CreateFrame("Frame", nil, leftScroll)
+    leftContent:SetSize(200, 1)
+    leftScroll:SetScrollChild(leftContent)
+    leftScroll:EnableMouseWheel(true)
+    leftScroll:SetScript("OnMouseWheel", function(self, delta)
+        local maxY = math.max(0, leftContent:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.max(0, math.min(maxY, self:GetVerticalScroll() - delta * 26)))
     end)
 
-    local togglePinShape = CreateSettingsItem(-49, function()
-        TogglePinStyle()
-        if settingsMenu.updateText then settingsMenu.updateText() end
+    -- Right Details Panel (InsetFrameTemplate)
+    local rightPane = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
+    rightPane:SetPoint("TOPLEFT", leftPane, "TOPRIGHT", 8, 0)
+    rightPane:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -10, 10)
+
+    local rightTitle = rightPane:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    rightTitle:SetPoint("TOPLEFT", rightPane, "TOPLEFT", 12, -10)
+    rightTitle:SetTextColor(GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
+
+    local rightScroll = CreateFrame("ScrollFrame", nil, rightPane)
+    rightScroll:SetPoint("TOPLEFT", rightPane, "TOPLEFT", 8, -32)
+    rightScroll:SetPoint("BOTTOMRIGHT", rightPane, "BOTTOMRIGHT", -8, 8)
+    local rightContent = CreateFrame("Frame", nil, rightScroll)
+    rightContent:SetSize(300, 1)
+    rightScroll:SetScrollChild(rightContent)
+    rightScroll:EnableMouseWheel(true)
+    rightScroll:SetScript("OnMouseWheel", function(self, delta)
+        local maxY = math.max(0, rightContent:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.max(0, math.min(maxY, self:GetVerticalScroll() - delta * 28)))
     end)
 
-    local togglePinColor = CreateSettingsItem(-71, function()
-        ToggleColorByProf()
-        if settingsMenu.updateText then settingsMenu.updateText() end
-    end)
-
-    StaticPopupDialogs["DAVESGATHER_CONFIRM_PURGE"] = {
-        text = "Are you sure you want to delete ALL gathered item data?",
-        button1 = "Yes",
-        button2 = "No",
-        OnAccept = function()
-            DavesGatherDB.nodes = {}
-            if RefreshWorldMapPins then RefreshWorldMapPins() end
-            if RefreshMinimapPins then RefreshMinimapPins(true) end
-            if gatherWindow and gatherWindow.RefreshList then
-                gatherWindow:RefreshList()
-            end
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
-
-    local purgeDataBtn = CreateSettingsItem(-93, function()
-        settingsMenu:Hide()
-        StaticPopup_Show("DAVESGATHER_CONFIRM_PURGE")
-    end)
-    purgeDataBtn.text:SetText("|cffcc0000[!] Purge Database|r")
-
-    settingsMenu.updateText = function()
-        local isNative = DavesGatherDB and DavesGatherDB.filters and DavesGatherDB.filters.nativeTrackerStyle
-        toggleNative.text:SetText((isNative and "|cff008800[x]|r " or "|cff888888[ ]|r ") .. "Native Style")
-
-        local filters = GetFilters()
-        local curSize = filters.pinSize or 12
-        togglePinSize.text:SetText("Pin Size: |cff006600" .. (PIN_SIZE_LABELS[curSize] or (curSize .. "px")) .. "|r")
-
-        local curStyle = filters.pinStyle or "dot"
-        togglePinShape.text:SetText("Pin Shape: |cff006600" .. GetShapeLabel(curStyle) .. "|r")
-
-        local curColor = filters.colorByProf ~= false
-        togglePinColor.text:SetText((curColor and "|cff008800[x]|r " or "|cff888888[ ]|r ") .. "Category Colors")
-    end
-    table.insert(menuUpdateFuncs, function() if settingsMenu and settingsMenu.updateText then settingsMenu.updateText() end end)
-
-    local function CheckSettingsHover()
-        if not settingsBtn:IsMouseOver() and not settingsMenu:IsMouseOver() then
-            settingsMenu:Hide()
+    local function GetZoneNameByMapID(mapID)
+        if C_Map and C_Map.GetMapInfo and mapID then
+            local info = C_Map.GetMapInfo(mapID)
+            if info and info.name then return info.name end
         end
-    end
-
-    settingsBtn:SetScript("OnClick", function()
-        if settingsMenu:IsShown() then
-            settingsMenu:Hide()
-        else
-            settingsMenu.updateText()
-            settingsMenu:Show()
-        end
-    end)
-    settingsBtn:SetScript("OnEnter", function()
-        settingsMenu.updateText()
-        settingsMenu:Show()
-    end)
-    settingsBtn:SetScript("OnLeave", function() C_Timer.After(0.35, CheckSettingsHover) end)
-    settingsMenu:SetScript("OnLeave", function() C_Timer.After(0.35, CheckSettingsHover) end)
-
-    frame:HookScript("OnHide", function() optionsMenu:Hide(); settingsMenu:Hide(); end)
-    header:HookScript("OnMouseDown", function() optionsMenu:Hide(); settingsMenu:Hide(); end)
-
-    -- Filter Bar
-    local filterBar = CreateFrame("Frame", nil, frame)
-    frame.filterBar = filterBar
-    filterBar:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-    filterBar:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -4)
-    filterBar:SetHeight(32)
-
-    local zoneDropdownBtn = CreateFrame("Button", "DavesGatherZoneDropdownBtn", filterBar, "UIPanelButtonTemplate")
-    zoneDropdownBtn:SetHeight(24)
-    zoneDropdownBtn:SetPoint("LEFT", filterBar, "LEFT", 10, 0)
-
-    local function SetZoneButtonText(text)
-        local btnText = zoneDropdownBtn:GetFontString()
-        if btnText then btnText:SetWordWrap(false) end
-        zoneDropdownBtn:SetText(text)
-        local textWidth = (btnText and btnText:GetStringWidth()) or 80
-        zoneDropdownBtn:SetWidth(math.max(85, math.min(150, textWidth + 24)))
-    end
-    SetZoneButtonText("All Zones")
-
-    local searchBox = CreateFrame("EditBox", "DavesGatherSearchBox", filterBar, "SearchBoxTemplate")
-    local categoryDropdownBtn = CreateFrame("Button", "DavesGatherCategoryDropdownBtn", filterBar, "UIPanelButtonTemplate")
-    categoryDropdownBtn:SetHeight(24)
-    categoryDropdownBtn:SetPoint("LEFT", zoneDropdownBtn, "RIGHT", 4, 0)
-    
-    local function SetCategoryButtonText(text)
-        local btnText = categoryDropdownBtn:GetFontString()
-        if btnText then btnText:SetWordWrap(false) end
-        categoryDropdownBtn:SetText(text)
-        local textWidth = (btnText and btnText:GetStringWidth()) or 80
-        categoryDropdownBtn:SetWidth(math.max(85, math.min(140, textWidth + 24)))
-    end
-    SetCategoryButtonText("All Categories")
-    searchBox:SetHeight(24)
-    searchBox:SetPoint("LEFT", categoryDropdownBtn, "RIGHT", 8, 0)
-    searchBox:SetPoint("RIGHT", filterBar, "RIGHT", -10, 0)
-    searchBox:SetAutoFocus(false)
-    searchBox:SetMaxLetters(30)
-
-    searchBox:SetScript("OnTextChanged", function(self)
-        SearchBoxTemplate_OnTextChanged(self)
-        currentSearchText = string.lower(strtrim(self:GetText() or ""))
-        if frame.RefreshList then frame:RefreshList() end
-    end)
-
-    -- Zone Picker Pop-up Menu
-    local zonePicker = CreateFrame("Frame", nil, frame)
-    zonePicker:SetSize(210, 210)
-    zonePicker:SetPoint("TOPLEFT", zoneDropdownBtn, "BOTTOMLEFT", 0, -2)
-    zonePicker:SetFrameStrata("FULLSCREEN_DIALOG")
-    zonePicker:SetToplevel(true)
-    zonePicker:SetFrameLevel(250)
-    zonePicker:EnableMouse(true)
-
-    zonePicker.solidBg = zonePicker:CreateTexture(nil, "BACKGROUND", nil, -8)
-    setTextureColor(zonePicker.solidBg, 0.98, 0.95, 0.86, 1.0)
-    zonePicker.solidBg:SetAllPoints(zonePicker)
-    createBorder(zonePicker, WINDOW_BORDER_COLOR, 2)
-    zonePicker:Hide()
-
-    local pickerScroll = CreateFrame("ScrollFrame", nil, zonePicker)
-    pickerScroll:SetPoint("TOPLEFT", zonePicker, "TOPLEFT", 6, -6)
-    pickerScroll:SetPoint("BOTTOMRIGHT", zonePicker, "BOTTOMRIGHT", -6, 6)
-    pickerScroll:SetFrameLevel(zonePicker:GetFrameLevel() + 2)
-
-    pickerScroll:EnableMouseWheel(true)
-    pickerScroll:SetScript("OnMouseWheel", function(self, delta)
-        local curY = self:GetVerticalScroll()
-        local maxY = self:GetVerticalScrollRange()
-        local newY = curY - (delta * 22)
-        if newY < 0 then newY = 0 end
-        if newY > maxY then newY = maxY end
-        self:SetVerticalScroll(newY)
-    end)
-
-    local pickerContent = CreateFrame("Frame", nil, pickerScroll)
-    pickerContent:SetSize(198, 1)
-    pickerContent:SetFrameLevel(pickerScroll:GetFrameLevel() + 1)
-    pickerScroll:SetScrollChild(pickerContent)
-
-    local pickerButtons = {}
-
-    local function CloseZonePicker()
-        zonePicker:Hide()
-    end
-
-    local function OpenZonePicker()
-        if zonePicker:IsShown() then
-            return
-        end
-
-        zonePicker:SetFrameStrata("FULLSCREEN_DIALOG")
-        zonePicker:SetFrameLevel(250)
-        zonePicker:Raise()
-
-        local options = {}
-        table.insert(options, { id = "ALL", name = "All Zones" })
-
-        local currentMapID = C_Map.GetBestMapForUnit("player")
-        if currentMapID then
-            local curInfo = C_Map.GetMapInfo(currentMapID)
-            if curInfo and curInfo.name then
-                table.insert(options, { id = currentMapID, name = "Current: " .. curInfo.name })
-            end
-        end
-
-        local discovered = {}
-        local allNodes = (DavesGatherDB and DavesGatherDB.nodes) or {}
-        for mapID, nodes in pairs(allNodes) do
-            if #nodes > 0 and mapID ~= currentMapID then
-                local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
-                if info and info.name then
-                    table.insert(discovered, { id = mapID, name = info.name })
-                end
-            end
-        end
-        table.sort(discovered, function(a, b) return a.name < b.name end)
-
-        for _, d in ipairs(discovered) do
-            table.insert(options, d)
-        end
-
-        pickerContent:SetHeight(#options * 22)
-
-        for i = 1, #options do
-            local opt = options[i]
-            local btn = pickerButtons[i]
-            if not btn then
-                btn = CreateFrame("Button", nil, pickerContent)
-                btn:SetSize(198, 20)
-                btn:SetFrameLevel(pickerContent:GetFrameLevel() + 1)
-
-                btn.highlight = btn:CreateTexture(nil, "HIGHLIGHT")
-                setTextureColor(btn.highlight, 0.85, 0.70, 0.40, 0.4)
-                btn.highlight:SetAllPoints(btn)
-
-                btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                btn.text:SetPoint("LEFT", btn, "LEFT", 6, 0)
-                btn.text:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
-                btn.text:SetJustifyH("LEFT")
-                btn.text:SetWordWrap(false)
-                pickerButtons[i] = btn
-            end
-
-            btn:ClearAllPoints()
-            btn:SetPoint("TOPLEFT", pickerContent, "TOPLEFT", 0, -(i - 1) * 22)
-            btn.text:SetText(opt.name)
-
-            if selectedMapID == opt.id then
-                btn.text:SetTextColor(0.85, 0.40, 0.05)
-            else
-                btn.text:SetTextColor(0.12, 0.09, 0.05)
-            end
-
-            btn:SetScript("OnClick", function()
-                selectedMapID = opt.id
-                local btnText = zoneDropdownBtn:GetFontString()
-                if btnText then btnText:SetWordWrap(false) end
-                zoneDropdownBtn:SetText(opt.id == "ALL" and "All Zones" or opt.name)
-                local textWidth = (btnText and btnText:GetStringWidth()) or 80
-                zoneDropdownBtn:SetWidth(math.max(120, math.min(175, textWidth + 24)))
-                CloseZonePicker()
-                frame:RefreshList()
-            end)
-
-            btn:Show()
-        end
-
-        for i = #options + 1, #pickerButtons do
-            pickerButtons[i]:Hide()
-        end
-
-        zonePicker:Show()
-    end
-
-    local function CheckHoverStatus()
-        if not zoneDropdownBtn:IsMouseOver() and not zonePicker:IsMouseOver() then
-            CloseZonePicker()
-        end
-    end
-
-    zoneDropdownBtn:SetScript("OnClick", function()
-        if zonePicker:IsShown() then
-            CloseZonePicker()
-        else
-            OpenZonePicker()
-        end
-    end)
-    zoneDropdownBtn:SetScript("OnEnter", OpenZonePicker)
-    zoneDropdownBtn:SetScript("OnLeave", function() C_Timer.After(0.35, CheckHoverStatus) end)
-    zonePicker:SetScript("OnLeave", function() C_Timer.After(0.35, CheckHoverStatus) end)
-
-    -- Category Picker Pop-up Menu
-    local categoryPicker = CreateFrame("Frame", nil, frame)
-    categoryPicker:SetSize(160, 210)
-    categoryPicker:SetPoint("TOPLEFT", categoryDropdownBtn, "BOTTOMLEFT", 0, -2)
-    categoryPicker:SetFrameStrata("FULLSCREEN_DIALOG")
-    categoryPicker:SetToplevel(true)
-    categoryPicker:SetFrameLevel(250)
-    categoryPicker:EnableMouse(true)
-
-    categoryPicker.solidBg = categoryPicker:CreateTexture(nil, "BACKGROUND", nil, -8)
-    setTextureColor(categoryPicker.solidBg, 0.98, 0.95, 0.86, 1.0)
-    categoryPicker.solidBg:SetAllPoints(categoryPicker)
-    createBorder(categoryPicker, WINDOW_BORDER_COLOR, 2)
-    categoryPicker:Hide()
-
-    local catPickerScroll = CreateFrame("ScrollFrame", nil, categoryPicker)
-    catPickerScroll:SetPoint("TOPLEFT", categoryPicker, "TOPLEFT", 6, -6)
-    catPickerScroll:SetPoint("BOTTOMRIGHT", categoryPicker, "BOTTOMRIGHT", -6, 6)
-    catPickerScroll:SetFrameLevel(categoryPicker:GetFrameLevel() + 2)
-
-    catPickerScroll:EnableMouseWheel(true)
-    catPickerScroll:SetScript("OnMouseWheel", function(self, delta)
-        local curY = self:GetVerticalScroll()
-        local maxY = self:GetVerticalScrollRange()
-        local newY = curY - (delta * 22)
-        if newY < 0 then newY = 0 end
-        if newY > maxY then newY = maxY end
-        self:SetVerticalScroll(newY)
-    end)
-
-    local catPickerContent = CreateFrame("Frame", nil, catPickerScroll)
-    catPickerContent:SetSize(148, 1)
-    catPickerContent:SetFrameLevel(catPickerScroll:GetFrameLevel() + 1)
-    catPickerScroll:SetScrollChild(catPickerContent)
-
-    local catPickerButtons = {}
-
-    local function CloseCategoryPicker()
-        categoryPicker:Hide()
-    end
-
-    local function OpenCategoryPicker()
-        if categoryPicker:IsShown() then
-            return
-        end
-
-        categoryPicker:SetFrameStrata("FULLSCREEN_DIALOG")
-        categoryPicker:SetFrameLevel(250)
-        categoryPicker:Raise()
-
-        local options = {
-            { id = "ALL", name = "All Categories" }
-        }
-
-        local foundCategories = {}
-        local allNodes = (DavesGatherDB and DavesGatherDB.nodes) or {}
-        for mapID, nodes in pairs(allNodes) do
-            for _, node in ipairs(nodes) do
-                local prof = node.profession or "Gather"
-                if not foundCategories[prof] then
-                    foundCategories[prof] = true
-                    table.insert(options, { id = prof, name = prof })
-                end
-            end
-        end
-
-        table.sort(options, function(a, b) 
-            if a.id == "ALL" then return true end
-            if b.id == "ALL" then return false end
-            return a.name < b.name 
-        end)
-
-        catPickerContent:SetHeight(#options * 22)
-
-        for i = 1, #options do
-            local opt = options[i]
-            local btn = catPickerButtons[i]
-            if not btn then
-                btn = CreateFrame("Button", nil, catPickerContent)
-                btn:SetSize(148, 20)
-                btn:SetFrameLevel(catPickerContent:GetFrameLevel() + 1)
-
-                btn.highlight = btn:CreateTexture(nil, "HIGHLIGHT")
-                setTextureColor(btn.highlight, 0.85, 0.70, 0.40, 0.4)
-                btn.highlight:SetAllPoints(btn)
-
-                btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                btn.text:SetPoint("LEFT", btn, "LEFT", 6, 0)
-                btn.text:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
-                btn.text:SetJustifyH("LEFT")
-                btn.text:SetWordWrap(false)
-                catPickerButtons[i] = btn
-            end
-
-            btn:ClearAllPoints()
-            btn:SetPoint("TOPLEFT", catPickerContent, "TOPLEFT", 0, -(i - 1) * 22)
-            btn.text:SetText(opt.name)
-
-            if selectedCategory == opt.id then
-                btn.text:SetTextColor(0.85, 0.40, 0.05)
-            else
-                btn.text:SetTextColor(0.12, 0.09, 0.05)
-            end
-
-            btn:SetScript("OnClick", function()
-                selectedCategory = opt.id
-                SetCategoryButtonText(opt.id == "ALL" and "All Categories" or opt.name)
-                CloseCategoryPicker()
-                frame:RefreshList()
-            end)
-
-            btn:Show()
-        end
-
-        for i = #options + 1, #catPickerButtons do
-            catPickerButtons[i]:Hide()
-        end
-
-        categoryPicker:Show()
-    end
-
-    local function CheckCatHoverStatus()
-        if not categoryDropdownBtn:IsMouseOver() and not categoryPicker:IsMouseOver() then
-            CloseCategoryPicker()
-        end
-    end
-
-    categoryDropdownBtn:SetScript("OnClick", function()
-        if categoryPicker:IsShown() then
-            CloseCategoryPicker()
-        else
-            OpenCategoryPicker()
-        end
-    end)
-    categoryDropdownBtn:SetScript("OnEnter", OpenCategoryPicker)
-    categoryDropdownBtn:SetScript("OnLeave", function() C_Timer.After(0.35, CheckCatHoverStatus) end)
-    categoryPicker:SetScript("OnLeave", function() C_Timer.After(0.35, CheckCatHoverStatus) end)
-
-    frame:HookScript("OnHide", function() 
-        CloseZonePicker()
-        CloseCategoryPicker() 
-    end)
-
-    -- Scroll Area
-    local scroll = CreateFrame("ScrollFrame", nil, frame)
-    frame.scroll = scroll
-    scroll:SetPoint("TOPLEFT", filterBar, "BOTTOMLEFT", 8, -6)
-    scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -8, 12)
-    scroll:HookScript("OnMouseDown", CloseZonePicker)
-
-    -- Native mouse wheel scrolling
-    scroll:EnableMouseWheel(true)
-    scroll:SetScript("OnMouseWheel", function(self, delta)
-        local curY = self:GetVerticalScroll()
-        local maxY = self:GetVerticalScrollRange()
-        local newY = curY - (delta * 40)
-        if newY < 0 then newY = 0 end
-        if newY > maxY then newY = maxY end
-        self:SetVerticalScroll(newY)
-    end)
-
-    local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(395, 1)
-    scroll:SetScrollChild(content)
-
-    frame.emptyText = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    frame.emptyText:SetPoint("CENTER", scroll, "CENTER", 0, 10)
-    frame.emptyText:SetWidth(300)
-    frame.emptyText:SetJustifyH("CENTER")
-    frame.emptyText:SetText("No nodes found matching your criteria.")
-    frame.emptyText:SetTextColor(MUTED_GOLD_COLOR[1], MUTED_GOLD_COLOR[2], MUTED_GOLD_COLOR[3])
-
-    -- Row Constructor
-    local function GetRow(index)
-        if not nodeRows[index] then
-            local row = CreateFrame("Button", nil, content)
-            row:SetWidth(395)
-            row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-
-            row.bg = row:CreateTexture(nil, "BACKGROUND")
-            setTextureColor(row.bg, 0.98, 0.95, 0.86, 1.0)
-            row.bg:SetAllPoints(row)
-            row.borders = createBorder(row, { 0.55, 0.42, 0.25 }, 1)
-
-            row.highlight = row:CreateTexture(nil, "HIGHLIGHT")
-            setTextureColor(row.highlight, 1, 0.82, 0.30, 0.2)
-            row.highlight:SetAllPoints(row)
-
-            row.icon = row:CreateTexture(nil, "ARTWORK")
-            row.icon:SetSize(34, 34)
-            row.icon:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -8)
-
-            row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, 0)
-            row.name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -80, 0)
-            row.name:SetJustifyH("LEFT")
-            row.name:SetTextColor(0.50, 0.22, 0.02)
-
-            row.totalCount = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            row.totalCount:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -8)
-            row.totalCount:SetTextColor(0.35, 0.25, 0.15)
-            
-            row.category = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            row.category:SetPoint("TOPRIGHT", row.totalCount, "BOTTOMRIGHT", 0, -2)
-            row.category:SetTextColor(0.45, 0.35, 0.25)
-            row.category:SetJustifyH("RIGHT")
-
-            -- Locations block
-            row.locations = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            row.locations:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4)
-            row.locations:SetWidth(320)
-            row.locations:SetJustifyH("LEFT")
-            row.locations:SetWordWrap(true)
-            row.locations:SetSpacing(3)
-            row.locations:SetTextColor(0.18, 0.15, 0.10)
-
-            nodeRows[index] = row
-        end
-        return nodeRows[index]
+        return "Zone #" .. tostring(mapID or "?")
     end
 
     function frame:RefreshList()
-        -- Aggregate duplicate items into single entries with multiple locations
-        local groupedMap = {}
-        local allNodes = (DavesGatherDB and DavesGatherDB.nodes) or {}
+        DavesGatherDB = DavesGatherDB or {}
+        DavesGatherDB.nodes = DavesGatherDB.nodes or {}
 
-        for mapID, nodes in pairs(allNodes) do
-            if selectedMapID == "ALL" or selectedMapID == mapID then
-                local mapInfo = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
-                local zoneName = mapInfo and mapInfo.name or "Unknown Zone"
-
-                for _, node in ipairs(nodes) do
-                    local nodeName = node.name or "Unknown Node"
-                    local subZone = node.subZone or "Wilderness"
-                    local prof = node.profession or "Gather"
-
-                    -- Category filter
-                    local match = true
-                    if selectedCategory ~= "ALL" then
-                        if prof ~= selectedCategory then match = false end
-                    end
-
-                    -- Search text filtering
-                    if match and currentSearchText ~= "" then
-                        local lName = string.lower(nodeName)
-                        local lSub = string.lower(subZone)
-                        local lZone = string.lower(zoneName)
-                        if not string.find(lName, currentSearchText, 1, true) and
-                           not string.find(lSub, currentSearchText, 1, true) and
-                           not string.find(lZone, currentSearchText, 1, true) then
-                            match = false
-                        end
-                    end
-
-                    if match then
-                        if not groupedMap[nodeName] then
-                            groupedMap[nodeName] = {
-                                name = nodeName,
-                                icon = node.icon or 134400,
-                                profession = node.profession or "Gather",
-                                totalCount = 0,
-                                locationCounts = {}
-                            }
-                        end
-
-                        local g = groupedMap[nodeName]
-                        local count = node.count or 1
-                        g.totalCount = g.totalCount + count
-
-                        local locKey = zoneName .. "::" .. subZone
-                        if not g.locationCounts[locKey] then
-                            g.locationCounts[locKey] = {
-                                zone = zoneName,
-                                subZone = subZone,
-                                count = count,
-                                lastSeenTime = node.lastSeenTime or 0
-                            }
-                        else
-                            g.locationCounts[locKey].count = g.locationCounts[locKey].count + count
-                            g.locationCounts[locKey].lastSeenTime = math.max(g.locationCounts[locKey].lastSeenTime or 0, node.lastSeenTime or 0)
-                        end
-                    end
-                end
-            end
-        end
-
-        -- Convert map to sortable table
-        local itemList = {}
-        for _, item in pairs(groupedMap) do
-            local locList = {}
-            for _, loc in pairs(item.locationCounts) do
-                table.insert(locList, loc)
-            end
-            table.sort(locList, function(a, b) if (a.lastSeenTime or 0) == (b.lastSeenTime or 0) then return a.count > b.count else return (a.lastSeenTime or 0) > (b.lastSeenTime or 0) end end)
-            item.locations = locList
-            table.insert(itemList, item)
-        end
-
-        table.sort(itemList, function(a, b) return a.name < b.name end)
-
-        frame.subTitle:SetText(string.format("Tracking %d Unique Gathered Items", #itemList))
-
-        if #itemList == 0 then
-            frame.emptyText:Show()
+        if activeTab == "ZONE" then
+            zoneTab:LockHighlight()
+            resTab:UnlockHighlight()
         else
-            frame.emptyText:Hide()
+            resTab:LockHighlight()
+            zoneTab:UnlockHighlight()
         end
 
-        local currentY = 0
-        for i = 1, #itemList do
-            local itemData = itemList[i]
-            local row = GetRow(i)
-            row.itemData = itemData
+        local totalZones = 0
+        local totalNodes = 0
+        local byZone = {}     -- [zoneName] = { key, total, items = { [itemName] = { name, icon, prof, count, subZone } } }
+        local byResource = {} -- [itemName] = { key, icon, prof, total, locs = { [locKey] = { label, count, x, y } } }
 
-            row.icon:SetTexture(itemData.icon)
-            row.name:SetText(itemData.name)
-            row.totalCount:SetText(string.format("|cffffd100x%d Total|r", itemData.totalCount))
-            row.category:SetText(itemData.profession or "Gather")
-
-            -- Build location string list
-            local isExpanded = expandedItems[itemData.name]
-            local locLines = {}
-            for idx, loc in ipairs(itemData.locations) do
-                if idx > 1 and not isExpanded then break end
-
-                local prefix = "• "
-                if idx == 1 and not isExpanded and #itemData.locations > 1 then
-                    prefix = "• |cff4488ff[+]|r "
-                elseif idx == 1 and isExpanded and #itemData.locations > 1 then
-                    prefix = "• |cff884444[-]|r "
+        for mapID, nodeList in pairs(DavesGatherDB.nodes) do
+            if type(nodeList) == "table" and #nodeList > 0 then
+                local zoneName = GetZoneNameByMapID(mapID)
+                if not byZone[zoneName] then
+                    byZone[zoneName] = { key = zoneName, total = 0, items = {} }
+                    totalZones = totalZones + 1
                 end
 
-                if selectedMapID == "ALL" then
-                    table.insert(locLines, string.format("%s|cff664422%s:|r %s (|cff111111x%d|r)", prefix, loc.zone, loc.subZone, loc.count))
-                else
-                    table.insert(locLines, string.format("%s%s (|cff111111x%d|r)", prefix, loc.subZone, loc.count))
+                for _, n in ipairs(nodeList) do
+                    local cnt = n.count or 1
+                    local name = n.name or "Unknown"
+                    local icon = n.icon or 134400
+                    local prof = n.profession or "Gather"
+                    local subZone = (n.subZone and n.subZone ~= "") and n.subZone or zoneName
+
+                    totalNodes = totalNodes + cnt
+                    byZone[zoneName].total = byZone[zoneName].total + cnt
+
+                    local zItem = byZone[zoneName].items[name]
+                    if not zItem then
+                        zItem = { name = name, icon = icon, prof = prof, count = 0, subZone = subZone }
+                        byZone[zoneName].items[name] = zItem
+                    end
+                    zItem.count = zItem.count + cnt
+
+                    local rData = byResource[name]
+                    if not rData then
+                        rData = { key = name, icon = icon, prof = prof, total = 0, locs = {} }
+                        byResource[name] = rData
+                    end
+                    rData.total = rData.total + cnt
+
+                    local locKey = (subZone ~= zoneName) and (zoneName .. " - " .. subZone) or zoneName
+                    local locEntry = rData.locs[locKey]
+                    if not locEntry then
+                        locEntry = { label = locKey, count = 0, x = n.x or 0, y = n.y or 0 }
+                        rData.locs[locKey] = locEntry
+                    end
+                    locEntry.count = locEntry.count + cnt
                 end
             end
+        end
 
-            row.locations:SetText(table.concat(locLines, "\n"))
-            row.locations:SetWidth(320)
+        statsLabel:SetText(string.format("Zones: %d  |  Logged Gathers: %d", totalZones, totalNodes))
 
-            -- Dynamically scale card height to fit all location lines
-            local locHeight = row.locations:GetStringHeight() or 18
-            local cardHeight = math.max(48, 12 + 18 + locHeight + 10)
-            row:SetHeight(cardHeight)
+        -- Build Left List
+        local leftItems = {}
+        if activeTab == "ZONE" then
+            for _, data in pairs(byZone) do table.insert(leftItems, data) end
+            table.sort(leftItems, function(a, b) return a.key < b.key end)
+        else
+            for _, data in pairs(byResource) do table.insert(leftItems, data) end
+            table.sort(leftItems, function(a, b) return a.total > b.total end)
+        end
 
+        if not selectedKey and #leftItems > 0 then
+            selectedKey = leftItems[1].key
+        end
+
+        for _, r in ipairs(leftRows) do r:Hide() end
+        leftContent:SetHeight(math.max(1, #leftItems * 26))
+
+        for i, item in ipairs(leftItems) do
+            local row = leftRows[i]
+            if not row then
+                row = CreateFrame("Button", nil, leftContent)
+                row:SetSize(198, 24)
+                row.bg = row:CreateTexture(nil, "BACKGROUND")
+                row.bg:SetAllPoints(row)
+                row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.text:SetPoint("LEFT", row, "LEFT", 6, 0)
+                row.text:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+                row.text:SetJustifyH("LEFT")
+                row.text:SetWordWrap(false)
+                leftRows[i] = row
+            end
+
+            local isSel = (item.key == selectedKey)
+            setTextureColor(row.bg, isSel and 0.16 or 0.10, isSel and 0.36 or 0.10, isSel and 0.22 or 0.12, isSel and 0.90 or 0.50)
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -currentY)
-
-            row:SetScript("OnClick", function(self, button)
-                if button == "RightButton" and IsAltKeyDown() then
-                    ExportGroupedNodeToDavesNotes(self.itemData)
-                elseif button == "LeftButton" and IsShiftKeyDown() then
-                    local getInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
-                    local _, link = getInfo(self.itemData.name)
-                    if link and ChatEdit_InsertLink then
-                        ChatEdit_InsertLink(link)
-                    end
-                elseif button == "LeftButton" then
-                    expandedItems[self.itemData.name] = not expandedItems[self.itemData.name]
-                    frame:RefreshList()
-                end
+            row:SetPoint("TOPLEFT", leftContent, "TOPLEFT", 2, -((i - 1) * 26))
+            if activeTab == "ZONE" then
+                row.text:SetText(string.format("%s |cffaaaaaa(%d)|r", item.key, item.total))
+            else
+                row.text:SetText(string.format("%s |cff55ee88(x%d)|r", item.key, item.total))
+            end
+            row:SetScript("OnClick", function()
+                selectedKey = item.key
+                frame:RefreshList()
             end)
+            row:Show()
+        end
+
+        -- Build Right Details List
+        for _, r in ipairs(rightRows) do r:Hide() end
+        local details = {}
+
+        if #leftItems == 0 then
+            rightTitle:SetText("No nodes logged yet — gather herbs, ore, or loot!")
+            return
+        end
+
+        if activeTab == "ZONE" and byZone[selectedKey] then
+            local zData = byZone[selectedKey]
+            rightTitle:SetText(string.format("%s (%d logged)", zData.key, zData.total))
+            for _, it in pairs(zData.items) do
+                table.insert(details, {
+                    icon = it.icon,
+                    label = it.name,
+                    sub = it.prof,
+                    right = string.format("|cff55ee88x%d|r", it.count),
+                    itemName = it.name,
+                    sortVal = it.count,
+                })
+            end
+        elseif activeTab == "RESOURCE" and byResource[selectedKey] then
+            local rData = byResource[selectedKey]
+            rightTitle:SetText(string.format("%s (x%d total)", rData.key, rData.total))
+            for _, loc in pairs(rData.locs) do
+                table.insert(details, {
+                    icon = rData.icon,
+                    label = loc.label,
+                    sub = string.format("%.1f, %.1f", (loc.x or 0) * 100, (loc.y or 0) * 100),
+                    right = string.format("|cff55ee88x%d|r", loc.count),
+                    itemName = rData.key,
+                    sortVal = loc.count,
+                })
+            end
+        end
+
+        table.sort(details, function(a, b) return a.sortVal > b.sortVal end)
+        rightContent:SetHeight(math.max(1, #details * 30))
+
+        for i, d in ipairs(details) do
+            local row = rightRows[i]
+            if not row then
+                row = CreateFrame("Button", nil, rightContent)
+                row:SetSize(298, 28)
+                row.bg = row:CreateTexture(nil, "BACKGROUND")
+                row.bg:SetAllPoints(row)
+                setTextureColor(row.bg, 0.12, 0.12, 0.14, 0.65)
+
+                row.highlight = row:CreateTexture(nil, "HIGHLIGHT")
+                setTextureColor(row.highlight, 1, 0.82, 0.30, 0.15)
+                row.highlight:SetAllPoints(row)
+
+                row.icon = row:CreateTexture(nil, "ARTWORK")
+                row.icon:SetSize(20, 20)
+                row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+
+                row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.label:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 6, 1)
+                row.label:SetWidth(210)
+                row.label:SetJustifyH("LEFT")
+                row.label:SetWordWrap(false)
+
+                row.sub = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.sub:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 6, -1)
+                row.sub:SetWidth(210)
+                row.sub:SetJustifyH("LEFT")
+                row.sub:SetTextColor(0.62, 0.62, 0.66)
+
+                row.rightText = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.rightText:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+                row.rightText:SetJustifyH("RIGHT")
+
+                rightRows[i] = row
+            end
+
+            row.itemName = d.itemName
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", rightContent, "TOPLEFT", 0, -((i - 1) * 30))
+            row.icon:SetTexture(d.icon or 134400)
+            row.label:SetText(d.label)
+            row.sub:SetText(d.sub or "")
+            row.rightText:SetText(d.right)
 
             row:SetScript("OnEnter", function(self)
-                local getInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
-                local _, link = getInfo(self.itemData.name)
+                if not self.itemName then return end
+                local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+                local _, link = getInfo and getInfo(self.itemName)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 if link then
                     GameTooltip:SetHyperlink(link)
                 else
-                    GameTooltip:AddLine(self.itemData.name, 1, 1, 1)
+                    GameTooltip:AddLine(self.itemName, 1, 1, 1)
                     GameTooltip:Show()
                 end
             end)
-
-            row:SetScript("OnLeave", function()
-                GameTooltip:Hide()
-            end)
+            row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
             row:Show()
-            currentY = currentY + cardHeight + 6
-        end
-
-        UpdateNativeStyle()
-        content:SetHeight(math.max(1, currentY))
-
-        for i = #itemList + 1, #nodeRows do
-            nodeRows[i]:Hide()
         end
     end
 

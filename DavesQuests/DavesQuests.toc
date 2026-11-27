@@ -1,11 +1,13 @@
 ## Interface: 120107, 120105, 120100, 110207, 110205, 110200, 110100, 110007, 110005, 110002, 50504, 40402, 30404, 20506, 16001, 11509, 11506
 ## Interface-Mainline: 120105
 ## Interface-Classic: 11509
-## Title: Dave's Quests
-## Notes: Clean parchment quest tracker with Dave's Notes & Dave's Gather integration.
+## Title: |cffffd100Dave's|r |cffffffffQuests|r
+## Notes: Clean quest tracker with Dungeon Quests, Zone/Level sorting, and suite integration.
 ## Author: Dave
 ## Version: 1.0.0
+## Category: Dave's AddOns
+## Category-enUS: Dave's AddOns
+## IconTexture: Interface\Icons\INV_Misc_Book_08
 ## SavedVariables: DavesQuestsDB
-## IconTexture: Interface\AddOns\DavesQuests\icon.png
 
 DavesQuests.lua

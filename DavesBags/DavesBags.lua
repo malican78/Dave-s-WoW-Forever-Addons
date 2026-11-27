@@ -24,6 +24,9 @@ local isShowingBank = false
 local UpdateBagGrid
 local SellAllJunk
 local UpdateBagActionsMenu
+local UpdateBagWidget
+local ToggleBagWidget
+local UpdateBagSlotsDrawer
 
 -- Database Initialization
 DavesBagsDB = DavesBagsDB or {}
@@ -141,9 +144,17 @@ StaticPopupDialogs["DAVESBAGS_CONFIRM_TRASH_GRAYS"] = {
 -- =========================================================
 local BagFrame = CreateFrame("Frame", "DavesBagsFrame", UIParent)
 BagFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+BagFrame:SetSize(450, 480)
 BagFrame:SetFrameStrata("DIALOG")
 BagFrame:SetToplevel(true)
 BagFrame:SetMovable(true)
+BagFrame:SetResizable(true)
+if BagFrame.SetResizeBounds then
+    BagFrame:SetResizeBounds(360, 260, 960, 820)
+elseif BagFrame.SetMinResize then
+    BagFrame:SetMinResize(360, 260)
+    BagFrame:SetMaxResize(960, 820)
+end
 BagFrame:EnableMouse(true)
 BagFrame:SetClampedToScreen(true)
 BagFrame:Hide()
@@ -154,6 +165,53 @@ registerEscapeFrame("DavesBagsFrame")
 
 BagFrame:SetScript("OnMouseDown", function()
     BagFrame:Raise()
+end)
+
+-- Scrollable Content Area (Supports Resizing + 2-Column Reflow)
+local bagScroll = CreateFrame("ScrollFrame", "DavesBagsScrollFrame", BagFrame)
+bagScroll:SetPoint("TOPLEFT", BagFrame, "TOPLEFT", PADDING - 2, -(HEADER_HEIGHT + 8))
+bagScroll:SetPoint("BOTTOMRIGHT", BagFrame, "BOTTOMRIGHT", -(PADDING - 2), FOOTER_HEIGHT + 8)
+bagScroll:EnableMouseWheel(true)
+
+local bagContent = CreateFrame("Frame", "DavesBagsScrollContent", bagScroll)
+bagContent:SetSize(420, 1)
+bagScroll:SetScrollChild(bagContent)
+
+bagScroll:SetScript("OnMouseWheel", function(self, delta)
+    local maxY = math.max(0, bagContent:GetHeight() - self:GetHeight())
+    local nextY = math.max(0, math.min(maxY, self:GetVerticalScroll() - delta * 38))
+    self:SetVerticalScroll(nextY)
+end)
+
+-- Corner Resize Grip
+local bagResizeGrip = CreateFrame("Button", nil, BagFrame)
+bagResizeGrip:SetSize(16, 16)
+bagResizeGrip:SetPoint("BOTTOMRIGHT", BagFrame, "BOTTOMRIGHT", -3, 3)
+bagResizeGrip:SetFrameLevel(BagFrame:GetFrameLevel() + 25)
+bagResizeGrip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+bagResizeGrip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+bagResizeGrip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+bagResizeGrip:SetScript("OnMouseDown", function(_, button)
+    if button == "LeftButton" then
+        BagFrame:Raise()
+        BagFrame._isResizing = true
+        BagFrame:StartSizing("BOTTOMRIGHT")
+    end
+end)
+bagResizeGrip:SetScript("OnMouseUp", function()
+    if BagFrame._isResizing then
+        BagFrame._isResizing = false
+        BagFrame:StopMovingOrSizing()
+        DavesBagsDB.width = math.floor(BagFrame:GetWidth() + 0.5)
+        DavesBagsDB.height = math.floor(BagFrame:GetHeight() + 0.5)
+        if UpdateBagGrid then UpdateBagGrid() end
+    end
+end)
+
+BagFrame:SetScript("OnSizeChanged", function(self)
+    if self._isResizing and UpdateBagGrid then
+        UpdateBagGrid()
+    end
 end)
 
 -- Header Panel
@@ -192,9 +250,190 @@ menuBtn:SetSize(74, 22)
 menuBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
 menuBtn:SetText("Actions v")
 
+-- Equipped Bag Slots Drawer Toggle Button
+local bagSlotsBtn = CreateFrame("Button", "DavesBagsSlotsToggleBtn", header)
+bagSlotsBtn:SetSize(22, 22)
+bagSlotsBtn:SetPoint("RIGHT", menuBtn, "LEFT", -5, 0)
+bagSlotsBtn.icon = bagSlotsBtn:CreateTexture(nil, "ARTWORK")
+bagSlotsBtn.icon:SetAllPoints(bagSlotsBtn)
+bagSlotsBtn.icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
+bagSlotsBtn.border = bagSlotsBtn:CreateTexture(nil, "OVERLAY")
+bagSlotsBtn.border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+bagSlotsBtn.border:SetBlendMode("ADD")
+bagSlotsBtn.border:SetAlpha(0.65)
+bagSlotsBtn.border:SetPoint("TOPLEFT", bagSlotsBtn, -4, 4)
+bagSlotsBtn.border:SetPoint("BOTTOMRIGHT", bagSlotsBtn, 4, -4)
+bagSlotsBtn.highlight = bagSlotsBtn:CreateTexture(nil, "HIGHLIGHT")
+setTextureColor(bagSlotsBtn.highlight, 1, 0.82, 0.30, 0.3)
+bagSlotsBtn.highlight:SetAllPoints(bagSlotsBtn)
+
+-- Pop-Out Equipped Bag Slots Drawer (Anchored cleanly above BagFrame)
+local bagSlotsDrawer = CreateFrame("Frame", "DavesBagsEquippedDrawer", BagFrame)
+bagSlotsDrawer:SetHeight(52)
+bagSlotsDrawer:SetPoint("BOTTOMRIGHT", BagFrame, "TOPRIGHT", 0, 2)
+bagSlotsDrawer:SetFrameStrata("DIALOG")
+bagSlotsDrawer:SetFrameLevel(BagFrame:GetFrameLevel() + 15)
+bagSlotsDrawer:EnableMouse(true)
+applyWindowBackground(bagSlotsDrawer)
+createBorder(bagSlotsDrawer, WINDOW_BORDER_COLOR, 2)
+bagSlotsDrawer:Hide()
+
+local drawerLabel = bagSlotsDrawer:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+drawerLabel:SetPoint("LEFT", bagSlotsDrawer, "LEFT", 10, 0)
+drawerLabel:SetText("Equipped Bags:")
+drawerLabel:SetTextColor(GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
+
+local equippedBagButtons = {}
+
+local function GetBagInventorySlot(bagID)
+    if C_Container and C_Container.ContainerIDToInventoryID then
+        return C_Container.ContainerIDToInventoryID(bagID)
+    elseif ContainerIDToInventoryID then
+        return ContainerIDToInventoryID(bagID)
+    end
+    return nil
+end
+
+local function HandleEquippedBagInteraction(invSlot)
+    if not invSlot then return end
+    if CursorHasItem and CursorHasItem() then
+        if PickupInventoryItem then
+            PickupInventoryItem(invSlot)
+        elseif PutItemInBag then
+            PutItemInBag(invSlot)
+        end
+    else
+        if PickupBagFromSlot then
+            PickupBagFromSlot(invSlot)
+        elseif PickupInventoryItem then
+            PickupInventoryItem(invSlot)
+        end
+    end
+    C_Timer.After(0.15, function()
+        if UpdateBagSlotsDrawer then UpdateBagSlotsDrawer() end
+        if UpdateBagGrid and BagFrame:IsShown() then UpdateBagGrid() end
+        if UpdateBagWidget then UpdateBagWidget() end
+    end)
+end
+
+UpdateBagSlotsDrawer = function()
+    if not bagSlotsDrawer:IsShown() then return end
+
+    local maxEquipBag = NUM_BAG_SLOTS or 4
+    local slotSize = 36
+    local spacing = 6
+    local startX = 96
+
+    for bagID = 1, maxEquipBag do
+        local btn = equippedBagButtons[bagID]
+        if not btn then
+            btn = CreateFrame("Button", "DavesBagsEquipSlot" .. bagID, bagSlotsDrawer)
+            btn:SetSize(slotSize, slotSize)
+            btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            btn:RegisterForDrag("LeftButton")
+
+            btn.bg = btn:CreateTexture(nil, "BACKGROUND")
+            btn.bg:SetAllPoints(btn)
+            btn.bg:SetTexture("Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag")
+
+            btn.icon = btn:CreateTexture(nil, "ARTWORK")
+            btn.icon:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -2)
+            btn.icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
+
+            btn.border = btn:CreateTexture(nil, "OVERLAY")
+            btn.border:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+            btn.border:SetPoint("TOPLEFT", btn, -10, 10)
+            btn.border:SetPoint("BOTTOMRIGHT", btn, 10, -10)
+
+            btn.sizeText = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+            btn.sizeText:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
+
+            btn:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+
+            btn:SetScript("OnClick", function(self)
+                HandleEquippedBagInteraction(self.invSlot)
+            end)
+            btn:SetScript("OnReceiveDrag", function(self)
+                HandleEquippedBagInteraction(self.invSlot)
+            end)
+            btn:SetScript("OnDragStart", function(self)
+                if self.invSlot then
+                    if PickupBagFromSlot then
+                        PickupBagFromSlot(self.invSlot)
+                    elseif PickupInventoryItem then
+                        PickupInventoryItem(self.invSlot)
+                    end
+                end
+            end)
+            btn:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                if self.invSlot and GetInventoryItemTexture("player", self.invSlot) then
+                    GameTooltip:SetInventoryItem("player", self.invSlot)
+                    GameTooltip:AddLine(" ")
+                    GameTooltip:AddLine("Drop a new bag here to swap, or drag out to unequip.", 0.5, 0.8, 1)
+                else
+                    GameTooltip:SetText("Empty Bag Slot " .. self.bagID, 1, 0.82, 0.3)
+                    GameTooltip:AddLine("Drop a bag here to equip it.", 0.5, 0.8, 1)
+                end
+                GameTooltip:Show()
+            end)
+            btn:SetScript("OnLeave", function()
+                GameTooltip:Hide()
+            end)
+
+            equippedBagButtons[bagID] = btn
+        end
+
+        local invSlot = GetBagInventorySlot(bagID)
+        btn.bagID = bagID
+        btn.invSlot = invSlot
+
+        btn:ClearAllPoints()
+        btn:SetPoint("LEFT", bagSlotsDrawer, "LEFT", startX + ((bagID - 1) * (slotSize + spacing)), 0)
+
+        local tex = invSlot and GetInventoryItemTexture("player", invSlot)
+        if tex then
+            btn.icon:SetTexture(tex)
+            btn.icon:Show()
+            local numSlots = C_Container.GetContainerNumSlots(bagID) or 0
+            btn.sizeText:SetText(numSlots > 0 and tostring(numSlots) or "")
+        else
+            btn.icon:Hide()
+            btn.sizeText:SetText("")
+        end
+        btn:Show()
+    end
+
+    local totalW = startX + (maxEquipBag * (slotSize + spacing)) + 6
+    bagSlotsDrawer:SetWidth(totalW)
+end
+
+bagSlotsBtn:SetScript("OnClick", function()
+    if bagSlotsDrawer:IsShown() then
+        bagSlotsDrawer:Hide()
+        bagSlotsBtn:UnlockHighlight()
+    else
+        bagSlotsDrawer:Show()
+        bagSlotsBtn:LockHighlight()
+        UpdateBagSlotsDrawer()
+    end
+end)
+
+bagSlotsBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Equipped Bag Slots", GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
+    GameTooltip:AddLine("Click to show/hide your 4 equipped bag slots.", 0.9, 0.9, 0.9)
+    GameTooltip:AddLine("Drag a new bag onto any slot to swap it.", 0.5, 0.8, 1)
+    GameTooltip:Show()
+end)
+
+bagSlotsBtn:SetScript("OnLeave", function()
+    GameTooltip:Hide()
+end)
+
 -- Actions Dropdown Menu Frame
 local bagActionsMenu = CreateFrame("Frame", nil, BagFrame)
-bagActionsMenu:SetSize(185, 96)
+bagActionsMenu:SetSize(185, 118)
 bagActionsMenu:SetPoint("TOPRIGHT", menuBtn, "BOTTOMRIGHT", 0, 0)
 bagActionsMenu:SetFrameStrata("FULLSCREEN_DIALOG")
 bagActionsMenu:SetToplevel(true)
@@ -270,6 +509,12 @@ local sellJunkBtn = CreateBagMenuItem(bagActionsMenu, -71, function()
     if SellAllJunk then SellAllJunk() end
 end)
 
+local widgetToggleBtn = CreateBagMenuItem(bagActionsMenu, -93, function()
+    bagActionsMenu:Hide()
+    if ToggleBagWidget then ToggleBagWidget() end
+    UpdateBagActionsMenu()
+end)
+
 function UpdateBagActionsMenu()
     categoryToggleBtn.text:SetText(isCategoryView and "• Switch to: Slot View" or "• Switch to: Category View")
     bankToggleBtn.text:SetText(isShowingBank and "• View Bags" or "• View Bank")
@@ -283,6 +528,9 @@ function UpdateBagActionsMenu()
         sellJunkBtn.text:SetText("|cff888888• Sell Junk (Vendor)|r")
         sellJunkBtn:Disable()
     end
+
+    local widgetShown = DavesBagsDB and DavesBagsDB.widget and DavesBagsDB.widget.show ~= false
+    widgetToggleBtn.text:SetText(widgetShown and "• Hide HUD Bar" or "• Show HUD Bar")
 end
 
 local function CheckBagActionsHover()
@@ -500,9 +748,9 @@ local function RegisterDefaultFooterAddons()
 
     -- 4. Dave's Quests
     if isLoaded("DavesQuests") or (SlashCmdList and SlashCmdList["DAVESQUESTS"]) then
-        DavesBags_RegisterMenuButton("DavesQuests", "Dave's Quests", 133872, function()
+        DavesBags_RegisterMenuButton("DavesQuests", "Dave's Quests", "Interface\\Icons\\INV_Misc_Book_08", function()
             safeToggle("DavesQuests", "DAVESQUESTS")
-        end, "Open quest tracker settings.")
+        end, "Open quest tracker.")
     end
 
     -- 5. Dave's Mobile Frames
@@ -524,6 +772,20 @@ local function RegisterDefaultFooterAddons()
         DavesBags_RegisterMenuButton("DavesWallet", "Dave's Wallet", 133784, function()
             safeToggle("DavesWallet", "DAVESWALLET")
         end, "Track session incoming and outgoing gold/silver/copper.")
+    end
+
+    -- 8. Dave's Aggro
+    if isLoaded("DavesAggro") or (SlashCmdList and SlashCmdList["DAVESAGGRO"]) then
+        DavesBags_RegisterMenuButton("DavesAggro", "Dave's Aggro", 132090, function()
+            safeToggle("DavesAggro", "DAVESAGGRO")
+        end, "Configure player & pet threat glow alerts.")
+    end
+
+    -- 9. Dave's Tackle Box
+    if isLoaded("DavesTackleBox") or (SlashCmdList and SlashCmdList["DAVESTACKLEBOX"]) then
+        DavesBags_RegisterMenuButton("DavesTackleBox", "Dave's Tackle Box", "Interface\\Icons\\Trade_Fishing", function()
+            safeToggle("DavesTackleBox", "DAVESTACKLEBOX")
+        end, "Open fishing log, spots, and pole swapper.")
     end
 end
 
@@ -582,6 +844,13 @@ local function CacheBankItems()
                     if not itemID and link then
                         itemID = tonumber(link:match("item:(%d+)"))
                     end
+                    local isBound = info.isBound
+                    if isBound == nil and ItemLocation and C_Item and C_Item.IsBound then
+                        local loc = ItemLocation:CreateFromBagAndSlot(bagID, slotID)
+                        if loc and C_Item.DoesItemExist(loc) then
+                            isBound = C_Item.IsBound(loc)
+                        end
+                    end
                     table.insert(cache, {
                         bagID = bagID,
                         slotID = slotID,
@@ -590,6 +859,7 @@ local function CacheBankItems()
                         stackCount = info.stackCount,
                         quality = info.quality,
                         itemID = itemID,
+                        isBound = isBound,
                         hasItem = true
                     })
                 else
@@ -664,7 +934,7 @@ local categoryHeaders = {}
 
 local function GetCategoryHeader(index)
     if not categoryHeaders[index] then
-        local fs = BagFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        local fs = bagContent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         fs:SetTextColor(GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
         fs:SetJustifyH("LEFT")
         categoryHeaders[index] = fs
@@ -678,10 +948,9 @@ end
 local itemButtons = {}
 
 local function CreateBagButton(index)
-    local btn = CreateFrame("ItemButton", "DavesBagsItemSlot" .. index, BagFrame, "ContainerFrameItemButtonTemplate")
+    local btn = CreateFrame("ItemButton", "DavesBagsItemSlot" .. index, bagContent, "ContainerFrameItemButtonTemplate")
     btn:SetSize(BUTTON_SIZE, BUTTON_SIZE)
-    btn:SetFrameStrata("DIALOG")
-    btn:SetFrameLevel(BagFrame:GetFrameLevel() + 5)
+    btn:SetFrameLevel(bagContent:GetFrameLevel() + 2)
     btn:EnableMouse(true)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
@@ -750,16 +1019,27 @@ end
 -- Category Evaluation Order
 -- =========================================================
 local CATEGORY_ORDER = {
-    "Equipment",
+    "Soulbound Equipment",
+    "Equipment (BoE)",
     "Consumables",
     "Trade Goods",
     "Quest",
     "Junk",
     "Miscellaneous",
+    "Ammo / Quiver",
+    "Reagent Bag",
     "Empty Slots"
 }
 
 local function CategorizeItem(info)
+    -- Keep all Quiver / Ammo Pouch slots (filled AND empty) in their own dedicated section
+    if info and info.isAmmoBag then
+        return "Ammo / Quiver"
+    end
+    -- Keep all Reagent / Specialty Profession Bag slots (filled AND empty) in their own dedicated section
+    if info and info.isReagentBag then
+        return "Reagent Bag"
+    end
     if not info or not info.hasItem then
         return "Empty Slots"
     end
@@ -815,13 +1095,16 @@ local function CategorizeItem(info)
     if itemClassID ~= nil then
         -- Class 2 = Weapon, Class 4 = Armor (Equipment)
         if itemClassID == 2 or itemClassID == 4 then
-            return "Equipment"
+            return info.isBound and "Soulbound Equipment" or "Equipment (BoE)"
         -- Class 0 = Consumables (Potions, Flasks, Food, Bandages)
         elseif itemClassID == 0 then
             return "Consumables"
         -- Class 7 = Trade Goods, 5 = Reagents, 9 = Recipes, 3 = Gems, 8 = Item Enhancements, 19 = Profession
         elseif itemClassID == 7 or itemClassID == 5 or itemClassID == 9 or itemClassID == 3 or itemClassID == 8 or itemClassID == 19 then
             return "Trade Goods"
+        -- Class 6 = Projectile (Arrows / Bullets in regular bags)
+        elseif itemClassID == 6 then
+            return "Ammo / Quiver"
         -- Class 12 = Quest items
         elseif itemClassID == 12 then
             return "Quest"
@@ -831,11 +1114,13 @@ local function CategorizeItem(info)
     -- Secondary fallback by localized itemType string if numeric classID was unavailable
     if itemType then
         if itemType == "Armor" or itemType == "Weapon" then
-            return "Equipment"
+            return info.isBound and "Soulbound Equipment" or "Equipment (BoE)"
         elseif itemType == "Consumable" then
             return "Consumables"
         elseif itemType == "Tradeskill" or itemType == "Trade Goods" or itemType == "Recipe" or itemType == "Gem" or itemType == "Item Enhancement" or itemType == "Profession" or itemType == "Reagent" then
             return "Trade Goods"
+        elseif itemType == "Projectile" then
+            return "Ammo / Quiver"
         elseif itemType == "Quest" then
             return "Quest"
         end
@@ -854,9 +1139,12 @@ function UpdateBagGrid()
 
     if not isShowingBank then
         title:SetText(isCategoryView and "Dave's Bags" or "Dave's Bags (Slot View)")
+        local reagentBagID = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or 5
         for bagID = 0, GetMaxBagIndex() do
             local numSlots = C_Container.GetContainerNumSlots(bagID)
-            local numFree = C_Container.GetContainerNumFreeSlots(bagID)
+            local numFree, bagType = C_Container.GetContainerNumFreeSlots(bagID)
+            local isAmmoBag = (bagType == 1 or bagType == 2)
+            local isReagentBag = (bagID == reagentBagID) or (bagType ~= nil and bagType >= 8)
             freeSlots = freeSlots + (numFree or 0)
 
             for slotID = 1, numSlots do
@@ -871,6 +1159,14 @@ function UpdateBagGrid()
                 local questInfo = C_Container.GetContainerItemQuestInfo and C_Container.GetContainerItemQuestInfo(bagID, slotID)
                 local isQuestItem = questInfo and (questInfo.isQuestItem or (questInfo.questID and questInfo.questID > 0))
 
+                local isBound = info and info.isBound
+                if info and isBound == nil and ItemLocation and C_Item and C_Item.IsBound then
+                    local loc = ItemLocation:CreateFromBagAndSlot(bagID, slotID)
+                    if loc and C_Item.DoesItemExist(loc) then
+                        isBound = C_Item.IsBound(loc)
+                    end
+                end
+
                 table.insert(rawSlots, {
                     bagID = bagID,
                     slotID = slotID,
@@ -881,7 +1177,10 @@ function UpdateBagGrid()
                     isLocked = info and info.isLocked,
                     itemID = itemID,
                     link = link,
-                    isQuestItem = isQuestItem
+                    isQuestItem = isQuestItem,
+                    isBound = isBound,
+                    isAmmoBag = isAmmoBag,
+                    isReagentBag = isReagentBag
                 })
             end
         end
@@ -910,8 +1209,16 @@ function UpdateBagGrid()
         fs:Hide()
     end
 
-    local gridWidth = (PADDING * 2) + (COLS * BUTTON_SIZE) + ((COLS - 1) * BUTTON_SPACING)
+    local frameWidth = BagFrame:GetWidth()
+    if not frameWidth or frameWidth < 360 then
+        frameWidth = (DavesBagsDB and DavesBagsDB.width) or 450
+        BagFrame:SetWidth(frameWidth)
+    end
+    local availWidth = math.max(320, frameWidth - ((PADDING - 2) * 2))
+    bagContent:SetWidth(availWidth)
+
     local buttonIndex = 1
+    local contentHeight = 1
 
     if not isCategoryView then
         local filledSlots = {}
@@ -929,9 +1236,9 @@ function UpdateBagGrid()
         for _, item in ipairs(filledSlots) do table.insert(orderedSlots, item) end
         for _, item in ipairs(emptySlots) do table.insert(orderedSlots, item) end
 
-        local rows = math.max(1, math.ceil(totalSlots / COLS))
-        local totalHeight = (PADDING * 2) + HEADER_HEIGHT + FOOTER_HEIGHT + (rows * BUTTON_SIZE) + ((rows - 1) * BUTTON_SPACING) + 8
-        BagFrame:SetSize(gridWidth, totalHeight)
+        local slotCols = math.max(4, math.floor((availWidth + BUTTON_SPACING) / (BUTTON_SIZE + BUTTON_SPACING)))
+        local rows = math.max(1, math.ceil(totalSlots / slotCols))
+        contentHeight = (rows * BUTTON_SIZE) + ((rows - 1) * BUTTON_SPACING) + 6
 
         for i = 1, totalSlots do
             local item = orderedSlots[i]
@@ -946,13 +1253,13 @@ function UpdateBagGrid()
             btn._cachedLink = item.link
             btn._cachedInfo = item
 
-            local col = (i - 1) % COLS
-            local row = math.floor((i - 1) / COLS)
-            local x = PADDING + (col * (BUTTON_SIZE + BUTTON_SPACING))
-            local y = -(PADDING + HEADER_HEIGHT + 2) - (row * (BUTTON_SIZE + BUTTON_SPACING))
+            local col = (i - 1) % slotCols
+            local row = math.floor((i - 1) / slotCols)
+            local x = 2 + (col * (BUTTON_SIZE + BUTTON_SPACING))
+            local y = -2 - (row * (BUTTON_SIZE + BUTTON_SPACING))
 
             btn:ClearAllPoints()
-            btn:SetPoint("TOPLEFT", BagFrame, "TOPLEFT", x, y)
+            btn:SetPoint("TOPLEFT", bagContent, "TOPLEFT", x, y)
 
             if item.hasItem then
                 SetItemButtonTexture(btn, item.iconFileID)
@@ -991,20 +1298,43 @@ function UpdateBagGrid()
             table.insert(groups[cat], item)
         end
 
-        local currentY = PADDING + HEADER_HEIGHT + 4
+        -- Sort Ammo / Quiver and Reagent Bag so filled stacks appear before empty slots
+        for _, specialCat in ipairs({ "Ammo / Quiver", "Reagent Bag" }) do
+            if groups[specialCat] and #groups[specialCat] > 1 then
+                table.sort(groups[specialCat], function(a, b)
+                    if a.hasItem ~= b.hasItem then
+                        return a.hasItem
+                    end
+                    return (a.slotID or 0) < (b.slotID or 0)
+                end)
+            end
+        end
+
+        -- 2-Column Balanced Category Layout (adapts automatically to resized width!)
+        local COL_GAP = 14
+        local colWidth = math.floor((availWidth - COL_GAP - 4) / 2)
+        local slotsPerCol = math.max(3, math.floor((colWidth + BUTTON_SPACING) / (BUTTON_SIZE + BUTTON_SPACING)))
+        local colX = { 2, 2 + colWidth + COL_GAP }
+        local colY = { 2, 2 }
         local headerIdx = 1
 
         for _, catName in ipairs(CATEGORY_ORDER) do
             local itemsInCat = groups[catName]
             if #itemsInCat > 0 then
+                local colIdx = (colY[1] <= colY[2]) and 1 or 2
+                local baseX = colX[colIdx]
+                local curY = colY[colIdx]
+
                 local catLabel = GetCategoryHeader(headerIdx)
                 headerIdx = headerIdx + 1
                 catLabel:ClearAllPoints()
-                catLabel:SetPoint("TOPLEFT", BagFrame, "TOPLEFT", PADDING + 2, -currentY)
+                catLabel:SetPoint("TOPLEFT", bagContent, "TOPLEFT", baseX + 2, -curY)
+                catLabel:SetWidth(colWidth - 4)
+                catLabel:SetWordWrap(false)
                 catLabel:SetText(string.format("%s (%d)", catName, #itemsInCat))
                 catLabel:Show()
 
-                currentY = currentY + SECTION_HEADER_HEIGHT
+                curY = curY + SECTION_HEADER_HEIGHT
 
                 for idx, item in ipairs(itemsInCat) do
                     local btn = itemButtons[buttonIndex]
@@ -1018,13 +1348,13 @@ function UpdateBagGrid()
                     btn._cachedLink = item.link
                     btn._cachedInfo = item
 
-                    local col = (idx - 1) % COLS
-                    local row = math.floor((idx - 1) / COLS)
-                    local x = PADDING + (col * (BUTTON_SIZE + BUTTON_SPACING))
-                    local y = -currentY - (row * (BUTTON_SIZE + BUTTON_SPACING))
+                    local col = (idx - 1) % slotsPerCol
+                    local row = math.floor((idx - 1) / slotsPerCol)
+                    local x = baseX + (col * (BUTTON_SIZE + BUTTON_SPACING))
+                    local y = -curY - (row * (BUTTON_SIZE + BUTTON_SPACING))
 
                     btn:ClearAllPoints()
-                    btn:SetPoint("TOPLEFT", BagFrame, "TOPLEFT", x, y)
+                    btn:SetPoint("TOPLEFT", bagContent, "TOPLEFT", x, y)
 
                     if item.hasItem then
                         SetItemButtonTexture(btn, item.iconFileID)
@@ -1053,13 +1383,26 @@ function UpdateBagGrid()
                     buttonIndex = buttonIndex + 1
                 end
 
-                local catRows = math.ceil(#itemsInCat / COLS)
-                currentY = currentY + (catRows * BUTTON_SIZE) + ((catRows - 1) * BUTTON_SPACING) + 8
+                local catRows = math.ceil(#itemsInCat / slotsPerCol)
+                colY[colIdx] = curY + (catRows * BUTTON_SIZE) + ((catRows - 1) * BUTTON_SPACING) + 10
             end
         end
 
-        local totalHeight = currentY + PADDING + FOOTER_HEIGHT + 4
-        BagFrame:SetSize(gridWidth, totalHeight)
+        contentHeight = math.max(colY[1], colY[2]) + 4
+    end
+
+    bagContent:SetHeight(math.max(1, contentHeight))
+
+    -- Auto-fit initial height until the user manually resizes
+    if not BagFrame._isResizing then
+        local desiredW = (DavesBagsDB and DavesBagsDB.width) or 450
+        local desiredH = (DavesBagsDB and DavesBagsDB.height) or math.max(280, math.min(600, contentHeight + HEADER_HEIGHT + FOOTER_HEIGHT + 24))
+        BagFrame:SetSize(desiredW, desiredH)
+    end
+
+    local maxScroll = math.max(0, bagContent:GetHeight() - bagScroll:GetHeight())
+    if bagScroll:GetVerticalScroll() > maxScroll then
+        bagScroll:SetVerticalScroll(maxScroll)
     end
 
     for i = totalSlots + 1, #itemButtons do
@@ -1083,6 +1426,8 @@ eventFrame:RegisterEvent("MERCHANT_CLOSED")
 eventFrame:RegisterEvent("BANKFRAME_OPENED")
 eventFrame:RegisterEvent("BANKFRAME_CLOSED")
 eventFrame:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
+eventFrame:RegisterEvent("UNIT_INVENTORY_CHANGED")
+eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 
 local isBankOpen = false
 
@@ -1105,6 +1450,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
         end
         UpdateMoneyDisplay()
         UpdateBagActionsMenu()
+        if UpdateBagWidget then UpdateBagWidget() end
 
     elseif event == "PLAYER_MONEY" then
         UpdateMoneyDisplay()
@@ -1141,13 +1487,15 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
         end
         UpdateBagActionsMenu()
 
-    elseif event == "BAG_UPDATE_DELAYED" then
-        if isBankOpen then
+    elseif event == "BAG_UPDATE_DELAYED" or event == "UNIT_INVENTORY_CHANGED" or event == "PLAYER_EQUIPMENT_CHANGED" then
+        if isBankOpen and event == "BAG_UPDATE_DELAYED" then
             CacheBankItems()
         end
-        if BagFrame:IsShown() then
+        if BagFrame:IsShown() and event == "BAG_UPDATE_DELAYED" then
             UpdateBagGrid()
         end
+        if UpdateBagSlotsDrawer then UpdateBagSlotsDrawer() end
+        if UpdateBagWidget then UpdateBagWidget() end
 
     elseif event == "MERCHANT_SHOW" then
         if not BagFrame:IsShown() then
@@ -1248,9 +1596,29 @@ local function HandleSlashCommands(msg)
             UpdateBagActionsMenu()
         end
         DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r Reset to Category View.")
+    elseif msg == "widget" then
+        if ToggleBagWidget then ToggleBagWidget() end
+    elseif msg == "widget reset" then
+        DavesBagsDB.widget = DavesBagsDB.widget or {}
+        DavesBagsDB.widget.show = true
+        DavesBagsDB.widget.point = "CENTER"
+        DavesBagsDB.widget.relPoint = "CENTER"
+        DavesBagsDB.widget.x = 0
+        DavesBagsDB.widget.y = -245
+        DavesBagsDB.widget.scale = 1.0
+        if DavesBagsWidgetFrame then
+            DavesBagsWidgetFrame:SetScale(1.0)
+            DavesBagsWidgetFrame:ClearAllPoints()
+            DavesBagsWidgetFrame:SetPoint("CENTER", UIParent, "CENTER", 0, -245)
+            DavesBagsWidgetFrame:Show()
+        end
+        if UpdateBagWidget then UpdateBagWidget() end
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r HUD Bar position reset.")
     elseif msg == "help" then
         DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r Commands:")
         DEFAULT_CHAT_FRAME:AddMessage("  |cffffd100/dbags|r - Toggle bags window")
+        DEFAULT_CHAT_FRAME:AddMessage("  |cffffd100/dbags widget|r - Show/hide on-screen HUD bar")
+        DEFAULT_CHAT_FRAME:AddMessage("  |cffffd100/dbags widget reset|r - Reset HUD bar position")
         DEFAULT_CHAT_FRAME:AddMessage("  |cffffd100/dbags category|r - Switch to Category View")
         DEFAULT_CHAT_FRAME:AddMessage("  |cffffd100/dbags slots|r - Switch to Slot View")
         DEFAULT_CHAT_FRAME:AddMessage("  |cffffd100/dbags reset|r - Reset to default Category View")
@@ -1353,3 +1721,570 @@ else
         end
     end)
 end
+
+
+-- =========================================================
+-- On-Screen Bag Status HUD Widget (Horizontal Bar + Pinned Items)
+-- =========================================================
+local WIDGET_ICON_SIZE = 18
+local WIDGET_PADDING = 7
+local WIDGET_GAP = 10
+local WIDGET_HEIGHT = 30
+
+local CLASS_REAGENTS = {
+    WARLOCK = {
+        { id = 6265, name = "Soul Shard", alwaysShow = true, lowWarn = 3 },
+    },
+    MAGE = {
+        { id = 17031, name = "Rune of Teleportation", lowWarn = 2 },
+        { id = 17032, name = "Rune of Portals", lowWarn = 2 },
+        { id = 17020, name = "Arcane Powder", lowWarn = 5 },
+    },
+    ROGUE = {
+        { id = 5140, name = "Flash Powder", lowWarn = 2 },
+        { id = 5530, name = "Blinding Powder", lowWarn = 2 },
+        { id = 7676, name = "Thistle Tea", lowWarn = 2 },
+    },
+    PRIEST = {
+        { id = 17029, name = "Sacred Candle", lowWarn = 5 },
+        { id = 17028, name = "Holy Candle", lowWarn = 5 },
+    },
+    PALADIN = {
+        { id = 17033, name = "Symbol of Divinity", lowWarn = 1 },
+        { id = 21177, name = "Symbol of Kings", lowWarn = 10 },
+    },
+    SHAMAN = {
+        { id = 17030, name = "Ankh", lowWarn = 1 },
+        { id = 17057, name = "Shiny Fish Scales", lowWarn = 2 },
+        { id = 17058, name = "Fish Oil", lowWarn = 2 },
+    },
+    DRUID = {
+        { id = 17021, name = "Wild Berries", lowWarn = 5 },
+        { id = 17026, name = "Wild Thornroot", lowWarn = 5 },
+        { id = 17038, name = "Ironwood Seed", lowWarn = 1 },
+        { id = 17037, name = "Hornbeam Seed", lowWarn = 1 },
+        { id = 17036, name = "Ashwood Seed", lowWarn = 1 },
+        { id = 17035, name = "Stranglethorn Seed", lowWarn = 1 },
+        { id = 17034, name = "Maple Seed", lowWarn = 1 },
+    },
+}
+
+local function SafeGetItemCount(itemID)
+    if C_Item and C_Item.GetItemCount then
+        return C_Item.GetItemCount(itemID, false) or 0
+    elseif GetItemCount then
+        return GetItemCount(itemID, false) or 0
+    end
+    return 0
+end
+
+local function SafeGetItemIcon(itemID)
+    if C_Item and C_Item.GetItemIconByID then
+        return C_Item.GetItemIconByID(itemID)
+    elseif GetItemIcon then
+        return GetItemIcon(itemID)
+    end
+    return "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+
+local function SafeGetItemInfo(itemID)
+    if C_Item and C_Item.GetItemInfo then
+        return C_Item.GetItemInfo(itemID)
+    elseif GetItemInfo then
+        return GetItemInfo(itemID)
+    end
+    return nil
+end
+
+local function EnsureWidgetDB()
+    DavesBagsDB = DavesBagsDB or {}
+    DavesBagsDB.widget = DavesBagsDB.widget or {}
+    if DavesBagsDB.widget.show == nil then DavesBagsDB.widget.show = true end
+    if DavesBagsDB.widget.point == nil then DavesBagsDB.widget.point = "CENTER" end
+    if DavesBagsDB.widget.relPoint == nil then DavesBagsDB.widget.relPoint = "CENTER" end
+    if DavesBagsDB.widget.x == nil then DavesBagsDB.widget.x = 0 end
+    if DavesBagsDB.widget.y == nil then DavesBagsDB.widget.y = -245 end
+    if DavesBagsDB.widget.scale == nil then DavesBagsDB.widget.scale = 1.0 end
+    DavesBagsDB.widget.pinned = DavesBagsDB.widget.pinned or {}
+end
+
+local WidgetFrame = CreateFrame("Frame", "DavesBagsWidgetFrame", UIParent)
+WidgetFrame:SetFrameStrata("HIGH")
+WidgetFrame:SetClampedToScreen(true)
+WidgetFrame:SetMovable(true)
+WidgetFrame:EnableMouse(true)
+WidgetFrame:EnableMouseWheel(true)
+WidgetFrame:RegisterForDrag("LeftButton")
+WidgetFrame:SetSize(120, WIDGET_HEIGHT)
+applyWindowBackground(WidgetFrame)
+createBorder(WidgetFrame, WINDOW_BORDER_COLOR, 2)
+
+local function ApplyWidgetScale(newScale)
+    EnsureWidgetDB()
+    newScale = math.max(0.6, math.min(2.0, newScale))
+    newScale = math.floor(newScale * 100 + 0.5) / 100
+    DavesBagsDB.widget.scale = newScale
+    WidgetFrame:SetScale(newScale)
+end
+
+-- Bottom-Right Resize Grip (Drag to smoothly scale the HUD bar)
+local resizeGrip = CreateFrame("Button", nil, WidgetFrame)
+resizeGrip:SetSize(12, 12)
+resizeGrip:SetPoint("BOTTOMRIGHT", WidgetFrame, "BOTTOMRIGHT", -1, 1)
+resizeGrip:SetFrameLevel(WidgetFrame:GetFrameLevel() + 10)
+resizeGrip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+resizeGrip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+resizeGrip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+
+local isResizingWidget = false
+local resizeStartX, resizeStartY, resizeStartScale = 0, 0, 1.0
+
+resizeGrip:SetScript("OnMouseDown", function(self, button)
+    if button == "LeftButton" then
+        isResizingWidget = true
+        resizeStartX, resizeStartY = GetCursorPosition()
+        resizeStartScale = WidgetFrame:GetScale() or 1.0
+        self:SetScript("OnUpdate", function()
+            if not isResizingWidget then return end
+            local curX, curY = GetCursorPosition()
+            local delta = ((curX - resizeStartX) + (resizeStartY - curY)) / 180
+            ApplyWidgetScale(resizeStartScale + delta)
+        end)
+    end
+end)
+
+resizeGrip:SetScript("OnMouseUp", function(self)
+    if isResizingWidget then
+        isResizingWidget = false
+        self:SetScript("OnUpdate", nil)
+    end
+end)
+
+resizeGrip:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Resize HUD Bar", GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
+    GameTooltip:AddLine("Drag to scale (0.6x - 2.0x)", 0.85, 0.85, 0.85)
+    GameTooltip:AddLine("Or Shift+MouseWheel anywhere on the bar.", 0.7, 0.7, 0.7)
+    GameTooltip:Show()
+end)
+
+resizeGrip:SetScript("OnLeave", function()
+    GameTooltip:Hide()
+end)
+
+WidgetFrame:SetScript("OnMouseWheel", function(self, delta)
+    if IsShiftKeyDown() then
+        ApplyWidgetScale((self:GetScale() or 1.0) + (delta * 0.05))
+    end
+end)
+
+WidgetFrame:SetScript("OnDragStart", function(self)
+    self:StartMoving()
+end)
+
+WidgetFrame:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    EnsureWidgetDB()
+    local point, _, relPoint, x, y = self:GetPoint()
+    DavesBagsDB.widget.point = point
+    DavesBagsDB.widget.relPoint = relPoint
+    DavesBagsDB.widget.x = x
+    DavesBagsDB.widget.y = y
+end)
+
+local function PinCursorItemToWidget()
+    if not CursorHasItem or not CursorHasItem() then return false end
+    local itemID = nil
+
+    if C_Cursor and C_Cursor.GetCursorItem then
+        local loc = C_Cursor.GetCursorItem()
+        if loc and C_Item and C_Item.GetItemID then
+            itemID = C_Item.GetItemID(loc)
+        end
+    end
+    if not itemID and GetCursorInfo then
+        local infoType, id = GetCursorInfo()
+        if infoType == "item" and id then
+            itemID = id
+        end
+    end
+
+    ClearCursor()
+
+    if not itemID then return false end
+    EnsureWidgetDB()
+
+    for _, existingID in ipairs(DavesBagsDB.widget.pinned) do
+        if existingID == itemID then
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r Item is already pinned to the HUD bar.")
+            return true
+        end
+    end
+
+    table.insert(DavesBagsDB.widget.pinned, itemID)
+    local name = SafeGetItemInfo(itemID) or ("Item #" .. itemID)
+    DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r Pinned |cffffd100" .. name .. "|r to the HUD bar. (Right-click it to unpin)")
+    UpdateBagWidget()
+    return true
+end
+
+local function UnpinItemFromWidget(itemID)
+    EnsureWidgetDB()
+    for i, id in ipairs(DavesBagsDB.widget.pinned) do
+        if id == itemID then
+            table.remove(DavesBagsDB.widget.pinned, i)
+            local name = SafeGetItemInfo(itemID) or ("Item #" .. itemID)
+            DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r Unpinned |cffffd100" .. name .. "|r from the HUD bar.")
+            UpdateBagWidget()
+            return
+        end
+    end
+end
+
+WidgetFrame:SetScript("OnReceiveDrag", function()
+    PinCursorItemToWidget()
+end)
+
+local function CollectBagMetrics()
+    local normalFree, normalTotal = 0, 0
+    local specialBags = {}
+    local perBag = {}
+    local ammoCount = 0
+    local ammoIcon = nil
+    local ammoName = nil
+    local junkCount = 0
+    local junkCopper = 0
+
+    for bag = 0, GetMaxBagIndex() do
+        local numSlots = C_Container.GetContainerNumSlots(bag) or 0
+        if numSlots > 0 then
+            local freeSlots, bagType = C_Container.GetContainerNumFreeSlots(bag)
+            freeSlots = freeSlots or 0
+            bagType = bagType or 0
+
+            if bagType == 0 then
+                normalFree = normalFree + freeSlots
+                normalTotal = normalTotal + numSlots
+                table.insert(perBag, {
+                    name = (bag == 0) and "Backpack" or ("Bag " .. bag),
+                    free = freeSlots,
+                    total = numSlots,
+                })
+            else
+                local label = "Specialty Bag"
+                if bagType == 1 or bagType == 2 then label = "Quiver / Ammo"
+                elseif bagType == 4 then label = "Soul Bag"
+                elseif bagType == 8 then label = "Leatherworking Bag"
+                elseif bagType == 16 then label = "Inscription Bag"
+                elseif bagType == 32 then label = "Herb Bag"
+                elseif bagType == 64 then label = "Enchanting Bag"
+                elseif bagType == 128 then label = "Engineering Bag"
+                elseif bagType == 512 then label = "Gem Bag"
+                elseif bagType == 1024 then label = "Mining Bag"
+                end
+                table.insert(specialBags, { name = label, free = freeSlots, total = numSlots })
+            end
+
+            for slot = 1, numSlots do
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                if info and info.itemID then
+                    local stack = info.stackCount or 1
+                    local name, _, quality, _, _, _, _, _, _, icon, sellPrice, classID = SafeGetItemInfo(info.itemID)
+                    if (info.quality == 0 or quality == 0) and sellPrice and sellPrice > 0 then
+                        junkCount = junkCount + stack
+                        junkCopper = junkCopper + (sellPrice * stack)
+                    end
+                    -- Projectile (Class 6: Arrows & Bullets)
+                    if classID == 6 then
+                        ammoCount = ammoCount + stack
+                        if not ammoIcon then
+                            ammoIcon = info.iconFileID or icon
+                            ammoName = name or "Ammo"
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Also check equipped Ammo slot if player has ammo equipped
+    if GetInventorySlotInfo and GetInventoryItemID then
+        local ammoSlot = GetInventorySlotInfo("AmmoSlot")
+        if ammoSlot then
+            local equippedAmmoID = GetInventoryItemID("player", ammoSlot)
+            if equippedAmmoID then
+                local equippedCount = (GetInventoryItemCount and GetInventoryItemCount("player", ammoSlot)) or 0
+                if equippedCount > 0 and ammoCount == 0 then
+                    ammoCount = equippedCount
+                end
+                if not ammoIcon then
+                    ammoIcon = SafeGetItemIcon(equippedAmmoID)
+                    ammoName = SafeGetItemInfo(equippedAmmoID) or "Ammo"
+                end
+            end
+        end
+    end
+
+    return {
+        normalFree = normalFree,
+        normalTotal = normalTotal,
+        perBag = perBag,
+        specialBags = specialBags,
+        ammoCount = ammoCount,
+        ammoIcon = ammoIcon,
+        ammoName = ammoName,
+        junkCount = junkCount,
+        junkCopper = junkCopper,
+    }
+end
+
+local lastMetrics = nil
+
+local function ShowWidgetTooltip(owner, hoveredSegment)
+    if not lastMetrics then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+    GameTooltip:SetText("Dave's Bags Status", GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
+
+    -- Bag space breakdown
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddDoubleLine("Normal Bag Space:", string.format("%d / %d free", lastMetrics.normalFree, lastMetrics.normalTotal), 1, 0.82, 0.30, 1, 1, 1)
+    for _, b in ipairs(lastMetrics.perBag) do
+        GameTooltip:AddDoubleLine("  " .. b.name, string.format("%d / %d free", b.free, b.total), 0.85, 0.85, 0.85, 0.9, 0.9, 0.9)
+    end
+    for _, sb in ipairs(lastMetrics.specialBags) do
+        GameTooltip:AddDoubleLine("  " .. sb.name, string.format("%d / %d free", sb.free, sb.total), 0.65, 0.85, 1.0, 0.85, 0.95, 1.0)
+    end
+
+    if lastMetrics.ammoCount > 0 then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine(lastMetrics.ammoName or "Ammo:", tostring(lastMetrics.ammoCount), 1, 0.82, 0.30, 1, 1, 1)
+    end
+
+    if lastMetrics.junkCopper > 0 then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine(string.format("Gray Junk (%d):", lastMetrics.junkCount), FormatMoneyString(lastMetrics.junkCopper), 0.7, 0.7, 0.7, 1, 1, 1)
+    end
+
+    if hoveredSegment and hoveredSegment.isPinned then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Pinned: " .. (hoveredSegment.label or "Item"), 0.4, 1, 0.4)
+        GameTooltip:AddLine("Right-Click this icon to unpin.", 0.8, 0.8, 0.8)
+    end
+
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Left-Click: Open Dave's Bags  |  Drag Bar: Move", 0.65, 0.65, 0.65)
+    GameTooltip:AddLine("Drag Corner / Shift+Scroll: Resize  |  Drop Item: Pin", 0.65, 0.65, 0.65)
+    GameTooltip:Show()
+end
+
+local widgetSegments = {}
+
+local function GetOrCreateSegment(index)
+    local seg = widgetSegments[index]
+    if not seg then
+        seg = CreateFrame("Button", nil, WidgetFrame)
+        seg:SetHeight(WIDGET_ICON_SIZE + 4)
+        seg:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        seg:RegisterForDrag("LeftButton")
+
+        seg.icon = seg:CreateTexture(nil, "ARTWORK")
+        seg.icon:SetSize(WIDGET_ICON_SIZE, WIDGET_ICON_SIZE)
+        seg.icon:SetPoint("LEFT", seg, "LEFT", 0, 0)
+
+        seg.text = seg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        seg.text:SetPoint("LEFT", seg.icon, "RIGHT", 4, 0)
+
+        seg.highlight = seg:CreateTexture(nil, "HIGHLIGHT")
+        setTextureColor(seg.highlight, 1, 0.82, 0.30, 0.20)
+        seg.highlight:SetAllPoints(seg)
+
+        seg:SetScript("OnDragStart", function() WidgetFrame:StartMoving() end)
+        seg:SetScript("OnDragStop", function()
+            WidgetFrame:StopMovingOrSizing()
+            EnsureWidgetDB()
+            local point, _, relPoint, x, y = WidgetFrame:GetPoint()
+            DavesBagsDB.widget.point = point
+            DavesBagsDB.widget.relPoint = relPoint
+            DavesBagsDB.widget.x = x
+            DavesBagsDB.widget.y = y
+        end)
+        seg:SetScript("OnReceiveDrag", function()
+            PinCursorItemToWidget()
+        end)
+        seg:SetScript("OnClick", function(self, button)
+            if CursorHasItem and CursorHasItem() then
+                PinCursorItemToWidget()
+                return
+            end
+            if button == "RightButton" and self.isPinned and self.pinnedItemID then
+                UnpinItemFromWidget(self.pinnedItemID)
+            else
+                ToggleUnifiedBag()
+            end
+        end)
+        seg:SetScript("OnEnter", function(self)
+            ShowWidgetTooltip(self, self)
+        end)
+        seg:SetScript("OnLeave", function()
+            GameTooltip:Hide()
+        end)
+        seg:EnableMouseWheel(true)
+        seg:SetScript("OnMouseWheel", function(_, delta)
+            if IsShiftKeyDown() then
+                ApplyWidgetScale((WidgetFrame:GetScale() or 1.0) + (delta * 0.05))
+            end
+        end)
+
+        widgetSegments[index] = seg
+    end
+    return seg
+end
+
+UpdateBagWidget = function()
+    EnsureWidgetDB()
+
+    if not DavesBagsDB.widget.show then
+        WidgetFrame:Hide()
+        return
+    end
+
+    if not WidgetFrame._positioned then
+        WidgetFrame:SetScale(DavesBagsDB.widget.scale or 1.0)
+        WidgetFrame:ClearAllPoints()
+        WidgetFrame:SetPoint(
+            DavesBagsDB.widget.point,
+            UIParent,
+            DavesBagsDB.widget.relPoint,
+            DavesBagsDB.widget.x,
+            DavesBagsDB.widget.y
+        )
+        WidgetFrame._positioned = true
+    end
+
+    local metrics = CollectBagMetrics()
+    lastMetrics = metrics
+
+    local entries = {}
+
+    -- 1. Bag Free Space (Always first)
+    local freeColor = "|cff55ff55"
+    if metrics.normalFree <= 2 then
+        freeColor = "|cffff4444"
+    elseif metrics.normalFree <= 6 then
+        freeColor = "|cffffd100"
+    end
+    table.insert(entries, {
+        icon = "Interface\\Icons\\INV_Misc_Bag_08",
+        text = string.format("%s%d|r|cffaaaaaa/%d|r", freeColor, metrics.normalFree, metrics.normalTotal),
+        label = "Bag Space",
+    })
+
+    -- 2. Ammo (Auto-shown for Hunters or anyone carrying arrows/bullets)
+    local _, playerClass = UnitClass("player")
+    if metrics.ammoCount > 0 or playerClass == "HUNTER" then
+        local ammoColor = "|cffffffff"
+        if metrics.ammoCount < 50 then
+            ammoColor = "|cffff4444"
+        elseif metrics.ammoCount < 200 then
+            ammoColor = "|cffffd100"
+        end
+        table.insert(entries, {
+            icon = metrics.ammoIcon or "Interface\\Icons\\INV_Ammo_Arrow_02",
+            text = ammoColor .. tostring(metrics.ammoCount) .. "|r",
+            label = metrics.ammoName or "Ammo",
+        })
+    end
+
+    -- 3. Class-Specific Reagents
+    local classList = playerClass and CLASS_REAGENTS[playerClass]
+    local shownIDs = {}
+    if classList then
+        for _, reagent in ipairs(classList) do
+            local cnt = SafeGetItemCount(reagent.id)
+            if cnt > 0 or reagent.alwaysShow then
+                local col = "|cffffffff"
+                if cnt == 0 then
+                    col = "|cffff4444"
+                elseif reagent.lowWarn and cnt <= reagent.lowWarn then
+                    col = "|cffffd100"
+                end
+                table.insert(entries, {
+                    icon = SafeGetItemIcon(reagent.id),
+                    text = col .. tostring(cnt) .. "|r",
+                    label = reagent.name,
+                })
+                shownIDs[reagent.id] = true
+            end
+        end
+    end
+
+    -- 4. Custom Pinned Items
+    for _, itemID in ipairs(DavesBagsDB.widget.pinned) do
+        if not shownIDs[itemID] then
+            local cnt = SafeGetItemCount(itemID)
+            local col = (cnt == 0) and "|cffff4444" or "|cff88eeff"
+            local itemName = SafeGetItemInfo(itemID) or ("Item #" .. itemID)
+            table.insert(entries, {
+                icon = SafeGetItemIcon(itemID),
+                text = col .. tostring(cnt) .. "|r",
+                label = itemName,
+                isPinned = true,
+                pinnedItemID = itemID,
+            })
+        end
+    end
+
+    -- Layout all active segments horizontally
+    local xOffset = WIDGET_PADDING
+    for i, entry in ipairs(entries) do
+        local seg = GetOrCreateSegment(i)
+        seg.icon:SetTexture(entry.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+        seg.text:SetText(entry.text)
+        seg.label = entry.label
+        seg.isPinned = entry.isPinned
+        seg.pinnedItemID = entry.pinnedItemID
+
+        local textW = math.max(14, math.ceil(seg.text:GetStringWidth() or 20))
+        local segW = WIDGET_ICON_SIZE + 4 + textW + 2
+        seg:SetWidth(segW)
+        seg:ClearAllPoints()
+        seg:SetPoint("LEFT", WidgetFrame, "LEFT", xOffset, 0)
+        seg:Show()
+
+        xOffset = xOffset + segW + WIDGET_GAP
+    end
+
+    for i = #entries + 1, #widgetSegments do
+        widgetSegments[i]:Hide()
+    end
+
+    local totalW = math.max(76, xOffset - WIDGET_GAP + WIDGET_PADDING + 12)
+    WidgetFrame:SetSize(totalW, WIDGET_HEIGHT)
+    WidgetFrame:Show()
+end
+
+ToggleBagWidget = function()
+    EnsureWidgetDB()
+    DavesBagsDB.widget.show = not DavesBagsDB.widget.show
+    if DavesBagsDB.widget.show then
+        UpdateBagWidget()
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r On-screen HUD bar shown.")
+    else
+        WidgetFrame:Hide()
+        DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r On-screen HUD bar hidden. Type /dbags widget to show it again.")
+    end
+end
+
+WidgetFrame:SetScript("OnEnter", function(self)
+    ShowWidgetTooltip(self, nil)
+end)
+WidgetFrame:SetScript("OnLeave", function()
+    GameTooltip:Hide()
+end)
+WidgetFrame:SetScript("OnMouseUp", function(self, button)
+    if CursorHasItem and CursorHasItem() then
+        PinCursorItemToWidget()
+    elseif button == "LeftButton" then
+        ToggleUnifiedBag()
+    end
+end)

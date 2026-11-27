@@ -20,6 +20,8 @@ if DavesQuestsDB.point == nil then DavesQuestsDB.point = "TOPRIGHT" end
 if DavesQuestsDB.hideBlizzTracker == nil then DavesQuestsDB.hideBlizzTracker = true end
 if DavesQuestsDB.lockWindow == nil then DavesQuestsDB.lockWindow = false end
 if DavesQuestsDB.isOpen == nil then DavesQuestsDB.isOpen = true end
+if DavesQuestsDB.sortMode == nil then DavesQuestsDB.sortMode = "default" end
+if DavesQuestsDB.autoPinZone == nil then DavesQuestsDB.autoPinZone = false end
 
 local questRows = {}
 local questWindow = nil
@@ -295,6 +297,29 @@ local function SetQuestPinned(qID, state)
     end
 end
 
+local function SyncZonePins()
+    if not DavesQuestsDB or not DavesQuestsDB.autoPinZone then return end
+    if not C_QuestLog or not C_QuestLog.GetNumQuestLogEntries then return end
+
+    local currentZone = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or ""
+    if currentZone == "" then return end
+    local zoneLower = string.lower(currentZone)
+
+    local currentHeader = ""
+    local numEntries = C_QuestLog.GetNumQuestLogEntries()
+    for index = 1, numEntries do
+        local info = C_QuestLog.GetInfo(index)
+        if info then
+            if info.isHeader then
+                currentHeader = info.title or ""
+            elseif not info.isHidden and info.questID then
+                local inZone = (string.lower(currentHeader) == zoneLower)
+                SetQuestPinned(info.questID, inZone)
+            end
+        end
+    end
+end
+
 local questContextMenu
 
 -- =========================================================
@@ -453,7 +478,7 @@ local function BuildQuestWindow()
 
     local UpdateOptionsMenu
 
-    optionsMenu:SetSize(225, 170)
+    optionsMenu:SetSize(225, 216)
 
     local trackerOpt = CreateQuestMenuItem(optionsMenu, -5, function()
         DavesQuestsDB.hideBlizzTracker = not DavesQuestsDB.hideBlizzTracker
@@ -482,9 +507,40 @@ local function BuildQuestWindow()
         UpdateOptionsMenu()
         if questWindow then questWindow:RefreshQuests() end
     end)
+
+    local SORT_CYCLE = { "default", "level", "location", "location_level" }
+    local SORT_LABELS = {
+        default = "Default",
+        level = "By Level",
+        location = "By Location",
+        location_level = "Location + Level",
+    }
+
+    local sortOpt = CreateQuestMenuItem(optionsMenu, -115, function()
+        local cur = DavesQuestsDB.sortMode or "default"
+        local nextIdx = 1
+        for i, mode in ipairs(SORT_CYCLE) do
+            if mode == cur then
+                nextIdx = (i % #SORT_CYCLE) + 1
+                break
+            end
+        end
+        DavesQuestsDB.sortMode = SORT_CYCLE[nextIdx]
+        UpdateOptionsMenu()
+        if questWindow then questWindow:RefreshQuests() end
+    end)
+
+    local autoPinZoneOpt = CreateQuestMenuItem(optionsMenu, -137, function()
+        DavesQuestsDB.autoPinZone = not DavesQuestsDB.autoPinZone
+        if DavesQuestsDB.autoPinZone then
+            SyncZonePins()
+        end
+        UpdateOptionsMenu()
+        if questWindow then questWindow:RefreshQuests() end
+    end)
     
     local opacitySlider = CreateFrame("Slider", "DavesQuestsOpacitySlider", optionsMenu, "OptionsSliderTemplate")
-    opacitySlider:SetPoint("TOP", optionsMenu, "TOP", 0, -135)
+    opacitySlider:SetPoint("TOP", optionsMenu, "TOP", 0, -181)
     opacitySlider:SetWidth(180)
     opacitySlider:SetMinMaxValues(0, 1)
     opacitySlider:SetValueStep(0.05)
@@ -531,6 +587,15 @@ local function BuildQuestWindow()
             nativeTrackerOpt.text:SetText("|cff008800[x]|r Native Tracker Style (Enabled)")
         else
             nativeTrackerOpt.text:SetText("|cff888888[ ]|r Native Tracker Style (Disabled)")
+        end
+
+        local mode = DavesQuestsDB.sortMode or "default"
+        sortOpt.text:SetText("|cff0066aa•|r Organize: " .. (SORT_LABELS[mode] or "Default"))
+
+        if DavesQuestsDB.autoPinZone then
+            autoPinZoneOpt.text:SetText("|cff008800[x]|r Auto-Pin Current Zone")
+        else
+            autoPinZoneOpt.text:SetText("|cff888888[ ]|r Auto-Pin Current Zone")
         end
     end
 
@@ -880,7 +945,72 @@ local function BuildQuestWindow()
             return
         end
 
-        local buckets = { current = {}, completed = {}, normal = {} }
+        local DUNGEON_HEADERS = {
+            ["Ragefire Chasm"] = true,
+            ["Wailing Caverns"] = true,
+            ["The Deadmines"] = true,
+            ["Deadmines"] = true,
+            ["Shadowfang Keep"] = true,
+            ["Blackfathom Deeps"] = true,
+            ["The Stockade"] = true,
+            ["Stockade"] = true,
+            ["Gnomeregan"] = true,
+            ["Razorfen Kraul"] = true,
+            ["Scarlet Monastery"] = true,
+            ["Razorfen Downs"] = true,
+            ["Uldaman"] = true,
+            ["Zul'Farrak"] = true,
+            ["Maraudon"] = true,
+            ["The Temple of Atal'Hakkar"] = true,
+            ["Sunken Temple"] = true,
+            ["Blackrock Depths"] = true,
+            ["Blackrock Spire"] = true,
+            ["Lower Blackrock Spire"] = true,
+            ["Upper Blackrock Spire"] = true,
+            ["Dire Maul"] = true,
+            ["Stratholme"] = true,
+            ["Scholomance"] = true,
+            ["Molten Core"] = true,
+            ["Onyxia's Lair"] = true,
+            ["Blackwing Lair"] = true,
+            ["Zul'Gurub"] = true,
+            ["Ruins of Ahn'Qiraj"] = true,
+            ["Ahn'Qiraj"] = true,
+            ["Naxxramas"] = true,
+        }
+
+        local function IsDungeonQuest(qID, headerName)
+            if C_QuestLog and C_QuestLog.GetQuestTagInfo then
+                local tagInfo = C_QuestLog.GetQuestTagInfo(qID)
+                if tagInfo then
+                    local tagID = tagInfo.tagID
+                    local tagName = tagInfo.tagName
+                    if tagID == 81 or tagID == 85 or tagID == 62 or tagID == 88 or tagID == 89 then
+                        return true
+                    end
+                    if Enum and Enum.QuestTag then
+                        if tagID == Enum.QuestTag.Dungeon or tagID == Enum.QuestTag.Heroic or tagID == Enum.QuestTag.Raid or tagID == Enum.QuestTag.Raid10 or tagID == Enum.QuestTag.Raid25 then
+                            return true
+                        end
+                    end
+                    if tagName and (tagName == "Dungeon" or tagName == "Heroic" or tagName == "Raid") then
+                        return true
+                    end
+                end
+            elseif GetQuestTagInfo then
+                local tagID, tagName = GetQuestTagInfo(qID)
+                if tagID == 81 or tagID == 85 or tagID == 62 or tagName == "Dungeon" or tagName == "Raid" then
+                    return true
+                end
+            end
+
+            if headerName and DUNGEON_HEADERS[headerName] then
+                return true
+            end
+            return false
+        end
+
+        local buckets = { current = {}, completed = {}, normal = {}, dungeon = {} }
         local numEntries = C_QuestLog.GetNumQuestLogEntries()
         local currentHeader = "World"
         DavesQuestsDB.pinnedQuests = DavesQuestsDB.pinnedQuests or {}
@@ -922,6 +1052,7 @@ local function BuildQuestWindow()
                         end
                     end
 
+                    local isDungeon = IsDungeonQuest(qID, currentHeader)
                     local qData = {
                         questID = qID,
                         logIndex = logIndex,
@@ -929,6 +1060,7 @@ local function BuildQuestWindow()
                         level = info.level,
                         header = currentHeader,
                         isComplete = isComplete,
+                        isDungeon = isDungeon,
                         objectives = objectives,
                         itemLink = itemLink,
                         itemIcon = itemIcon,
@@ -943,6 +1075,8 @@ local function BuildQuestWindow()
                         table.insert(buckets.completed, qData)
                     elseif DavesQuestsDB.pinnedQuests[qID] then
                         table.insert(buckets.current, qData)
+                    elseif isDungeon then
+                        table.insert(buckets.dungeon, qData)
                     else
                         table.insert(buckets.normal, qData)
                     end
@@ -998,6 +1132,10 @@ local function BuildQuestWindow()
                 local colorProgress = isNative and "|cffcccccc" or "|cff444444"
 
                 local objLines = {}
+                if qData.isDungeon then
+                    local dungeonLabel = (qData.header and qData.header ~= "" and qData.header ~= "World" and qData.header ~= "General") and qData.header or "Dungeon"
+                    table.insert(objLines, "|cff4da6ffDungeon: " .. dungeonLabel .. "|r")
+                end
                 if qData.isComplete then
                     table.insert(objLines, ICON_CHECK .. " " .. colorComplete .. "Ready for turn-in!|r")
                 elseif qData.objectives and #qData.objectives > 0 then
@@ -1089,9 +1227,70 @@ local function BuildQuestWindow()
             return idxA < idxB
         end)
         
+        local sortMode = DavesQuestsDB.sortMode or "default"
+
+        local function SortByLevel(list)
+            table.sort(list, function(a, b)
+                local lvlA = a.level or 0
+                local lvlB = b.level or 0
+                if lvlA ~= lvlB then
+                    return lvlA < lvlB
+                end
+                return (a.title or "") < (b.title or "")
+            end)
+        end
+
+        if sortMode == "level" then
+            SortByLevel(buckets.completed)
+            SortByLevel(buckets.normal)
+            SortByLevel(buckets.dungeon)
+        else
+            table.sort(buckets.dungeon, function(a, b)
+                local hA = a.header or ""
+                local hB = b.header or ""
+                if hA ~= hB then
+                    return hA < hB
+                end
+                return (a.level or 0) < (b.level or 0)
+            end)
+        end
+
         RenderSection("In Progress", buckets.current)
         RenderSection("Completed Quests", buckets.completed)
-        RenderSection("Active Quests", buckets.normal)
+
+        if sortMode == "location" or sortMode == "location_level" then
+            -- Group open-world quests by Zone / Location, floating current zone to the top
+            local currentZone = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or ""
+            local byZone = {}
+            local zoneOrder = {}
+            for _, qData in ipairs(buckets.normal) do
+                local z = (qData.header and qData.header ~= "") and qData.header or "World"
+                if not byZone[z] then
+                    byZone[z] = {}
+                    table.insert(zoneOrder, z)
+                end
+                table.insert(byZone[z], qData)
+            end
+
+            table.sort(zoneOrder, function(a, b)
+                if a == currentZone and b ~= currentZone then return true end
+                if b == currentZone and a ~= currentZone then return false end
+                return a < b
+            end)
+
+            for _, zoneName in ipairs(zoneOrder) do
+                local zList = byZone[zoneName]
+                if sortMode == "location_level" then
+                    SortByLevel(zList)
+                end
+                local label = (zoneName == currentZone and currentZone ~= "") and (zoneName .. " (Current)") or zoneName
+                RenderSection(label, zList)
+            end
+        else
+            RenderSection("Active Quests", buckets.normal)
+        end
+
+        RenderSection("Dungeon Quests", buckets.dungeon)
         
         UpdateNativeStyle()
 
@@ -1224,6 +1423,7 @@ eventFrame:RegisterEvent("QUEST_ACCEPTED")
 eventFrame:RegisterEvent("QUEST_REMOVED")
 eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:RegisterEvent("PLAYER_LOGIN")
+eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 eventFrame:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
 
 local objectiveCache = {}
@@ -1284,7 +1484,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         if event == "PLAYER_LOGIN" then
             TryHookMapFuncs()
             if type(DavesMobileMenu_RegisterAddon) == "function" then
-                DavesMobileMenu_RegisterAddon("DavesQuests", "Dave's Quests", 134442, ToggleQuestWindow)
+                DavesMobileMenu_RegisterAddon("DavesQuests", "Dave's Quests", "Interface\\Icons\\INV_Misc_Book_08", ToggleQuestWindow)
             end
             if DavesQuestsDB.isOpen then
                 if not questWindow then BuildQuestWindow() end
@@ -1293,6 +1493,10 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             end
         end
         CheckForQuestProgress() -- Initialize cache on login/enter world
+        if DavesQuestsDB.autoPinZone then
+            SyncZonePins()
+            if questWindow and questWindow:IsShown() then questWindow:RefreshQuests() end
+        end
     elseif event == "BAG_UPDATE_COOLDOWN" then
         for _, row in pairs(questRows) do
             if row:IsShown() and row.itemBtn and row.itemBtn:IsShown() and row.questData and row.questData.logIndex then
@@ -1315,6 +1519,11 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             end
         end
     else
+        if event == "ZONE_CHANGED_NEW_AREA" or event == "QUEST_ACCEPTED" or event == "QUEST_LOG_UPDATE" then
+            if DavesQuestsDB.autoPinZone then
+                SyncZonePins()
+            end
+        end
         if event == "QUEST_LOG_UPDATE" or event == "QUEST_WATCH_UPDATE" or event == "QUEST_ACCEPTED" then
             local progressed = CheckForQuestProgress()
             if progressed and not DavesQuestsDB.preventAutoOpen and not InCombatLockdown() then

@@ -207,7 +207,7 @@ local function RegisterDefaultAddons()
 
     -- 2. Dave's Bags (Only shows if DavesBags is active)
     if isLoaded("DavesBags") then
-        DavesMobileMenu_RegisterAddon("DavesBags", "Dave's Bags", "Interface\\Buttons\\Button-Backpack-Up", function()
+        DavesMobileMenu_RegisterAddon("DavesBags", "Dave's Bags", "Interface\\Icons\\INV_Misc_Bag_08", function()
             if SlashCmdList and SlashCmdList["DAVESBAGS"] then
                 SlashCmdList["DAVESBAGS"]("")
             end
@@ -225,7 +225,16 @@ local function RegisterDefaultAddons()
         end)
     end
 
-    -- 4. Dave's Pac (Only shows if DavesPac is active)
+    -- 4. Dave's Quests (Only shows if DavesQuests is active)
+    if isLoaded("DavesQuests") then
+        DavesMobileMenu_RegisterAddon("DavesQuests", "Dave's Quests", "Interface\\Icons\\INV_Misc_Book_08", function()
+            if SlashCmdList and SlashCmdList["DAVESQUESTS"] then
+                SlashCmdList["DAVESQUESTS"]("")
+            end
+        end)
+    end
+
+    -- 5. Dave's Pac (Only shows if DavesPac is active)
     if isLoaded("DavesPac") then
         DavesMobileMenu_RegisterAddon("DavesPac", "Dave's Pac", 133872, function()
             if SlashCmdList and SlashCmdList["DAVESPAC"] then
@@ -234,11 +243,36 @@ local function RegisterDefaultAddons()
         end)
     end
 
-    -- 5. Dave's Wallet (Only shows if DavesWallet is active)
+    -- 6. Dave's Wallet (Only shows if DavesWallet is active)
     if isLoaded("DavesWallet") then
         DavesMobileMenu_RegisterAddon("DavesWallet", "Dave's Wallet", 133784, function()
             if SlashCmdList and SlashCmdList["DAVESWALLET"] then
                 SlashCmdList["DAVESWALLET"]("")
+            end
+        end)
+    end
+
+    -- 7. Dave's Auctioner (Only shows if DavesAuctioner is active)
+    if isLoaded("DavesAuctioner") then
+        DavesMobileMenu_RegisterAddon("DavesAuctioner", "Dave's Auctioner", "Interface\\Icons\\INV_Hammer_04", function()
+            print("|cff00ff00Dave's Auctioner:|r Open any Auctioneer at an Auction House to trade!")
+        end)
+    end
+
+    -- 8. Dave's Aggro (Only shows if DavesAggro is active)
+    if isLoaded("DavesAggro") then
+        DavesMobileMenu_RegisterAddon("DavesAggro", "Dave's Aggro", 132090, function()
+            if SlashCmdList and SlashCmdList["DAVESAGGRO"] then
+                SlashCmdList["DAVESAGGRO"]("")
+            end
+        end)
+    end
+
+    -- 9. Dave's Tackle Box (Only shows if DavesTackleBox is active)
+    if isLoaded("DavesTackleBox") then
+        DavesMobileMenu_RegisterAddon("DavesTackleBox", "Dave's Tackle Box", "Interface\\Icons\\Trade_Fishing", function()
+            if SlashCmdList and SlashCmdList["DAVESTACKLEBOX"] then
+                SlashCmdList["DAVESTACKLEBOX"]("")
             end
         end)
     end
