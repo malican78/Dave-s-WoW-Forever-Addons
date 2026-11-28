@@ -1,4 +1,4 @@
-﻿# Dave's Tackle Box
+# Dave's Tackle Box
 
 Fishing catch & location logger with World Map/Minimap pins and a 1-click lure and pole/weapon swapper.
 

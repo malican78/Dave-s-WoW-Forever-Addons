@@ -1,4 +1,4 @@
-﻿# Dave's Wallet
+# Dave's Wallet
 
 Tracks your character's current gold, live session profit/loss by source, and daily session history with an interactive bar graph.
 

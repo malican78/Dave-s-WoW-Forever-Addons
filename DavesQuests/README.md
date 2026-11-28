@@ -1,4 +1,4 @@
-﻿# Dave's Quests
+# Dave's Quests
 
 A clean, customizable quest tracker with Dungeon Quest grouping, Zone/Level sorting, clickable quest item buttons, and Native Tracker Style.
 

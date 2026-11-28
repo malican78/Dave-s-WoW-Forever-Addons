@@ -1,4 +1,4 @@
-﻿# Dave's Mobile Frames
+# Dave's Mobile Frames
 
 Makes default Blizzard UI windows freely draggable and remembers their positions across sessions.
 

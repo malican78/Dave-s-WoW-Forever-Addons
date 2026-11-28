@@ -1,4 +1,4 @@
-﻿# Dave's Gather
+# Dave's Gather
 
 Lightweight gathering tracker that automatically records resource nodes and looted items with World Map and Minimap pins.
 

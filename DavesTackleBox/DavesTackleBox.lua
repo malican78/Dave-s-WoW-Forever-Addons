@@ -125,6 +125,7 @@ local function InitDB()
     DavesTackleBoxDB.savedOffHand = DavesTackleBoxDB.savedOffHand or nil
     if DavesTackleBoxDB.showMapPins == nil then DavesTackleBoxDB.showMapPins = true end
     if DavesTackleBoxDB.showMinimapPins == nil then DavesTackleBoxDB.showMinimapPins = true end
+    if DavesTackleBoxDB.rightClickReel == nil then DavesTackleBoxDB.rightClickReel = true end
     DavesTackleBoxDB.bar = DavesTackleBoxDB.bar or {
         show = true,
         point = "CENTER",
@@ -539,6 +540,7 @@ local function CreateMiniBar()
     local castBtn = MakeBarBtn("DavesTackleCastBtn", 38, "SecureActionButtonTemplate", "Interface\\Icons\\Trade_Fishing")
     castBtn:SetAttribute("type", "spell")
     castBtn:SetAttribute("spell", "Fishing")
+    castBtn:SetAttribute("useOnKeyDown", false)
     castBtn:RegisterForClicks("AnyUp")
     castBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -552,6 +554,7 @@ local function CreateMiniBar()
     -- 3. Apply Best Lure Button (Secure Macro)
     local lureBtn = MakeBarBtn("DavesTackleLureBtn", 70, "SecureActionButtonTemplate", "Interface\\Icons\\INV_Misc_Orb_03")
     lureBtn:SetAttribute("type", "macro")
+    lureBtn:SetAttribute("useOnKeyDown", false)
     lureBtn:RegisterForClicks("AnyUp")
     lureBtn.countText = lureBtn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     lureBtn.countText:SetPoint("BOTTOMRIGHT", lureBtn, "BOTTOMRIGHT", -1, 1)
@@ -984,6 +987,108 @@ eventFrame:RegisterEvent("BAG_UPDATE_DELAYED")
 eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+eventFrame:RegisterEvent("PLAYER_LOGOUT")
+eventFrame:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
+eventFrame:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
+
+-- =========================================================
+-- Right-Click Anywhere to Reel In (Soft-Target Interact)
+-- =========================================================
+local reelBindOwner = CreateFrame("Frame")
+local isReelBound = false
+local pendingReelClear = false
+local savedSoftInteract = nil
+local savedSoftInteractRange = nil
+
+local function GetLocalizedFishingName()
+    if C_Spell and C_Spell.GetSpellInfo then
+        local info = C_Spell.GetSpellInfo(7620)
+        if info and info.name then return info.name end
+    elseif GetSpellInfo then
+        local name = GetSpellInfo(7620)
+        if name then return name end
+    end
+    return "Fishing"
+end
+
+local function IsPlayerFishingChannel(spellID)
+    local fishName = GetLocalizedFishingName()
+    if spellID then
+        local sName
+        if C_Spell and C_Spell.GetSpellInfo then
+            local info = C_Spell.GetSpellInfo(spellID)
+            sName = info and info.name
+        elseif GetSpellInfo then
+            sName = GetSpellInfo(spellID)
+        end
+        if sName and (sName == fishName or sName == "Fishing") then
+            return true
+        end
+    end
+    if UnitChannelInfo then
+        local chanName = UnitChannelInfo("player")
+        if chanName and (chanName == fishName or chanName == "Fishing") then
+            return true
+        end
+    end
+    return false
+end
+
+local function SafeGetCVar(name)
+    if C_CVar and C_CVar.GetCVar then
+        local ok, val = pcall(C_CVar.GetCVar, name)
+        if ok then return val end
+    elseif GetCVar then
+        local ok, val = pcall(GetCVar, name)
+        if ok then return val end
+    end
+    return nil
+end
+
+local function SafeSetCVar(name, value)
+    if C_CVar and C_CVar.SetCVar then
+        pcall(C_CVar.SetCVar, name, tostring(value))
+    elseif SetCVar then
+        pcall(SetCVar, name, tostring(value))
+    end
+end
+
+local function EnableRightClickReel()
+    InitDB()
+    if not DavesTackleBoxDB.rightClickReel then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+
+    if not isReelBound then
+        savedSoftInteract = SafeGetCVar("SoftTargetInteract")
+        savedSoftInteractRange = SafeGetCVar("SoftTargetInteractRange")
+        SafeSetCVar("SoftTargetInteract", "3")
+        SafeSetCVar("SoftTargetInteractRange", "30")
+        SetOverrideBinding(reelBindOwner, true, "BUTTON2", "INTERACTTARGET")
+        isReelBound = true
+        pendingReelClear = false
+    end
+end
+
+local function DisableRightClickReel()
+    if not isReelBound and not pendingReelClear then return end
+    if InCombatLockdown and InCombatLockdown() then
+        pendingReelClear = true
+        return
+    end
+
+    ClearOverrideBindings(reelBindOwner)
+    if savedSoftInteract ~= nil then
+        SafeSetCVar("SoftTargetInteract", savedSoftInteract)
+        savedSoftInteract = nil
+    end
+    if savedSoftInteractRange ~= nil then
+        SafeSetCVar("SoftTargetInteractRange", savedSoftInteractRange)
+        savedSoftInteractRange = nil
+    end
+    isReelBound = false
+    pendingReelClear = false
+end
 
 local minimapTicker = 0
 eventFrame:SetScript("OnUpdate", function(_, elapsed)
@@ -998,7 +1103,7 @@ end)
 
 local worldMapHooked = false
 
-eventFrame:SetScript("OnEvent", function(self, event, arg1)
+eventFrame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
     if event == "ADDON_LOADED" and arg1 == addonName then
         InitDB()
         CreateMiniBar()
@@ -1018,9 +1123,23 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
                 if mainFrame:IsShown() then mainFrame:Hide() else RefreshMainWindow(); mainFrame:Show() end
             end)
         end
+    elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
+        if arg1 == "player" and IsPlayerFishingChannel(arg3) then
+            EnableRightClickReel()
+        end
+    elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+        if arg1 == "player" then
+            DisableRightClickReel()
+        end
+    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_LOGOUT" then
+        DisableRightClickReel()
     elseif event == "LOOT_OPENED" then
+        DisableRightClickReel()
         RecordFishingLoot()
     elseif event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED" or event == "PLAYER_EQUIPMENT_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_REGEN_ENABLED" then
+        if event == "PLAYER_REGEN_ENABLED" and pendingReelClear then
+            DisableRightClickReel()
+        end
         RefreshMiniBar()
         if mainFrame and mainFrame:IsShown() then RefreshMainWindow() end
         RefreshWorldMapPins()
@@ -1034,6 +1153,13 @@ SlashCmdList["DAVESTACKLEBOX"] = function(msg)
     local cmd = msg and msg:lower():match("^%s*(.-)%s*$")
     if cmd == "swap" then
         ToggleFishingGear()
+    elseif cmd == "reel" or cmd == "rightclick" then
+        InitDB()
+        DavesTackleBoxDB.rightClickReel = not DavesTackleBoxDB.rightClickReel
+        if not DavesTackleBoxDB.rightClickReel then
+            DisableRightClickReel()
+        end
+        DEFAULT_CHAT_FRAME:AddMessage("|cff33ccff[Dave's Tackle Box]|r Right-click anywhere to reel: " .. (DavesTackleBoxDB.rightClickReel and "|cff55ff55ON|r" or "|cffff5555OFF|r"))
     elseif cmd == "bar" then
         InitDB()
         DavesTackleBoxDB.bar.show = not DavesTackleBoxDB.bar.show

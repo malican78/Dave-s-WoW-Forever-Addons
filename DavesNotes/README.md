@@ -1,4 +1,4 @@
-﻿# Dave's Notes
+# Dave's Notes
 
 A lightweight 2-pane dark notebook and journal with floating pop-out notes, crafting reagent capture, and Auction House shopping list export.
 

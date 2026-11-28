@@ -1,4 +1,4 @@
-﻿# Dave's Aggro
+# Dave's Aggro
 
 Lightweight, Blizzard-safe threat glow and aura alerts for both player and pet aggro.
 

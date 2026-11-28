@@ -1,4 +1,4 @@
-﻿# Dave's Auctioner
+# Dave's Auctioner
 
 Streamlined Auction House toolkit with a Rapid Bag Sell Grid, Undercut Checker, Shopping Lists, and Price History Tooltips.
 

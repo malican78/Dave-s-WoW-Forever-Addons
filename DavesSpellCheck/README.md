@@ -1,4 +1,4 @@
-﻿# Dave's SpellCheck
+# Dave's SpellCheck
 
 Real-time chat auto-correct, smart spelling suggestion bar, and a built-in WoW slang whitelist.
 

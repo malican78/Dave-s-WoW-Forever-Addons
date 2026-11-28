@@ -1,4 +1,4 @@
-﻿# Dave's Mobile Menu
+# Dave's Mobile Menu
 
 A compact, movable utility dock and quick-launcher for Dave's AddOns.
 
