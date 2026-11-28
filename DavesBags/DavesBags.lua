@@ -3,14 +3,12 @@ local addonName, addon = ...
 -- =========================================================
 -- Theme & Color Palette (Matched to Dave's Notes)
 -- =========================================================
-local WINDOW_COLOR = { 0.73, 0.60, 0.37 }
 local WINDOW_BORDER_COLOR = { 0.48, 0.36, 0.22 }
 local GOLD_TEXT_COLOR = { 1, 0.82, 0.30 }
 local MUTED_GOLD_COLOR = { 0.95, 0.82, 0.48 }
 
 local BUTTON_SIZE = 37
 local BUTTON_SPACING = 4
-local COLS = 10
 local PADDING = 12
 local HEADER_HEIGHT = 38
 local FOOTER_HEIGHT = 32 -- Increased from 24 to fit suite shortcuts nicely
@@ -30,7 +28,7 @@ local UpdateBagSlotsDrawer
 
 -- Database Initialization
 DavesBagsDB = DavesBagsDB or {}
-DavesBagsDB.bankCache = DavesBagsDB.bankCache or {}
+DavesBagsDB.bankByChar = DavesBagsDB.bankByChar or {}
 
 -- =========================================================
 -- Theme Helper Functions
@@ -819,9 +817,29 @@ function SellAllJunk()
 end
 
 -- =========================================================
--- Bank Snapshot Caching
+-- Bank Snapshot Caching (Per-Character)
 -- =========================================================
 local BANK_CONTAINERS = { -1, 6, 7, 8, 9, 10, 11, 12 }
+
+local function GetCharacterKey()
+    local name, realm = UnitName("player"), GetRealmName()
+    return (name or "Unknown") .. "-" .. (realm or "Unknown")
+end
+
+local function GetCharacterBankData()
+    DavesBagsDB = DavesBagsDB or {}
+    DavesBagsDB.bankByChar = DavesBagsDB.bankByChar or {}
+    local key = GetCharacterKey()
+    if not DavesBagsDB.bankByChar[key] then
+        DavesBagsDB.bankByChar[key] = {
+            cache = {},
+            totalSlots = 0,
+            freeSlots = 0,
+            lastUpdated = nil,
+        }
+    end
+    return DavesBagsDB.bankByChar[key]
+end
 
 local function CacheBankItems()
     local cache = {}
@@ -873,10 +891,11 @@ local function CacheBankItems()
         end
     end
 
-    DavesBagsDB.bankCache = cache
-    DavesBagsDB.bankTotalSlots = total
-    DavesBagsDB.bankFreeSlots = free
-    DavesBagsDB.bankLastUpdated = date("%m/%d/%y %H:%M")
+    local charBank = GetCharacterBankData()
+    charBank.cache = cache
+    charBank.totalSlots = total
+    charBank.freeSlots = free
+    charBank.lastUpdated = date("%m/%d/%y %H:%M")
 end
 
 -- =========================================================
@@ -1186,12 +1205,13 @@ function UpdateBagGrid()
         end
         slotCountLabel:SetText(string.format("%d / %d slots free", freeSlots, totalSlots))
     else
-        local updatedText = DavesBagsDB.bankLastUpdated and (" (" .. DavesBagsDB.bankLastUpdated .. ")") or ""
+        local charBank = GetCharacterBankData()
+        local updatedText = charBank.lastUpdated and (" (" .. charBank.lastUpdated .. ")") or ""
         title:SetText("Dave's Bank" .. updatedText)
 
-        local cache = DavesBagsDB.bankCache or {}
+        local cache = charBank.cache or {}
         totalSlots = #cache
-        freeSlots = DavesBagsDB.bankFreeSlots or 0
+        freeSlots = charBank.freeSlots or 0
         rawSlots = cache
 
         if totalSlots == 0 then
@@ -1267,7 +1287,12 @@ function UpdateBagGrid()
                 SetItemButtonDesaturated(btn, item.isLocked)
 
                 if item.quality and item.quality > 1 and btn.IconBorder then
-                    local r, g, b = (C_Item and C_Item.GetItemQualityColor and C_Item.GetItemQualityColor(item.quality)) or (GetItemQualityColor and GetItemQualityColor(item.quality)) or 1, 1, 1
+                    local r, g, b = 1, 1, 1
+                    if C_Item and C_Item.GetItemQualityColor then
+                        r, g, b = C_Item.GetItemQualityColor(item.quality)
+                    elseif GetItemQualityColor then
+                        r, g, b = GetItemQualityColor(item.quality)
+                    end
                     btn.IconBorder:SetVertexColor(r, g, b, 1)
                     btn.IconBorder:Show()
                 elseif btn.IconBorder then
@@ -1362,7 +1387,12 @@ function UpdateBagGrid()
                         SetItemButtonDesaturated(btn, item.isLocked)
 
                         if item.quality and item.quality > 1 and btn.IconBorder then
-                            local r, g, b = (C_Item and C_Item.GetItemQualityColor and C_Item.GetItemQualityColor(item.quality)) or (GetItemQualityColor and GetItemQualityColor(item.quality)) or 1, 1, 1
+                            local r, g, b = 1, 1, 1
+                            if C_Item and C_Item.GetItemQualityColor then
+                                r, g, b = C_Item.GetItemQualityColor(item.quality)
+                            elseif GetItemQualityColor then
+                                r, g, b = GetItemQualityColor(item.quality)
+                            end
                             btn.IconBorder:SetVertexColor(r, g, b, 1)
                             btn.IconBorder:Show()
                         elseif btn.IconBorder then
@@ -1433,8 +1463,10 @@ local isBankOpen = false
 
 eventFrame:SetScript("OnEvent", function(self, event, ...)
     if event == "ADDON_LOADED" then
-        local addonName = ...
-        if addonName == "DavesBags" then
+        local loadedAddon = ...
+        if loadedAddon == addonName then
+            DavesBagsDB = DavesBagsDB or {}
+            DavesBagsDB.bankByChar = DavesBagsDB.bankByChar or {}
             if DavesBagsDB.isCategoryView ~= nil then
                 isCategoryView = DavesBagsDB.isCategoryView
             else
@@ -1714,7 +1746,8 @@ else
     GameTooltip:HookScript("OnTooltipSetItem", function(self)
         local _, link = self:GetItem()
         if link then
-            local name = C_Item.GetItemInfo(link)
+            local getItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+            local name = getItemInfo and getItemInfo(link)
             if name then
                 AppendDavesSuiteTooltipInfo(self, { lines = { { leftText = name } } })
             end

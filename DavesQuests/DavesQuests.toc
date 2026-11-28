@@ -5,6 +5,9 @@
 ## Notes: Clean quest tracker with Dungeon Quests, Zone/Level sorting, and suite integration.
 ## Author: Dave
 ## Version: 1.0.0
+## X-License: MIT
+## X-ChangeLog: CHANGELOG.md
+## X-Image: assets/placeholder.png
 ## Category: Dave's AddOns
 ## Category-enUS: Dave's AddOns
 ## IconTexture: Interface\Icons\INV_Misc_Book_08

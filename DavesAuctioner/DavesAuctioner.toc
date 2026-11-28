@@ -4,7 +4,10 @@
 ## Title: |cffffd100Dave's|r |cffffffffAuctioner|r
 ## Notes: Rapid Bag Sell Grid, Undercut Checker, Shopping Lists & Price History Tooltips.
 ## Author: Dave
-## Version: 3.0
+## Version: 1.0.0
+## X-License: MIT
+## X-ChangeLog: CHANGELOG.md
+## X-Image: assets/placeholder.png
 ## Category: Dave's AddOns
 ## Category-enUS: Dave's AddOns
 ## IconTexture: Interface\Icons\INV_Hammer_04

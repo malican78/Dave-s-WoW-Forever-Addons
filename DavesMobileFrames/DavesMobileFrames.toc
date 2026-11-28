@@ -5,6 +5,9 @@
 ## Notes: Allows default Blizzard UI windows to be moved freely and saves their positions.
 ## Author: Dave
 ## Version: 1.0.0
+## X-License: MIT
+## X-ChangeLog: CHANGELOG.md
+## X-Image: assets/placeholder.png
 ## Category: Dave's AddOns
 ## Category-enUS: Dave's AddOns
 ## IconTexture: 132147

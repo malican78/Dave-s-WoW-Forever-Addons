@@ -5,6 +5,9 @@
 ## Notes: Tracks session incoming and outgoing gold, silver, and copper.
 ## Author: Dave
 ## Version: 1.0.0
+## X-License: MIT
+## X-ChangeLog: CHANGELOG.md
+## X-Image: assets/placeholder.png
 ## Category: Dave's AddOns
 ## Category-enUS: Dave's AddOns
 ## IconTexture: 133784

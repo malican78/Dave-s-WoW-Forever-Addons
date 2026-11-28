@@ -4,7 +4,10 @@
 ## Title: |cffffd100Dave's|r |cffffffffAggro|r
 ## Notes: Lightweight, Blizzard-safe screen & aura glow alerts for player and pet aggro.
 ## Author: Dave
-## Version: 1.0
+## Version: 1.0.0
+## X-License: MIT
+## X-ChangeLog: CHANGELOG.md
+## X-Image: assets/placeholder.png
 ## Category: Dave's AddOns
 ## Category-enUS: Dave's AddOns
 ## IconTexture: 132090

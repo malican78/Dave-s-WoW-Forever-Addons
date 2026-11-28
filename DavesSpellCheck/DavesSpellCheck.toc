@@ -4,7 +4,10 @@
 ## Title: |cffffd100Dave's|r |cffffffffSpellCheck|r
 ## Notes: Real-time chat auto-correct, smart spelling suggestion bar, and WoW slang whitelist.
 ## Author: Dave
-## Version: 1.0
+## Version: 1.0.0
+## X-License: MIT
+## X-ChangeLog: CHANGELOG.md
+## X-Image: assets/placeholder.png
 ## Category: Dave's AddOns
 ## Category-enUS: Dave's AddOns
 ## IconTexture: Interface\Icons\INV_Misc_Book_09

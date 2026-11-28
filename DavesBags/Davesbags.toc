@@ -5,9 +5,13 @@
 ## Notes: Lightweight unified single-window bag replacement with Bank Cache and HUD bar.
 ## Author: Dave
 ## Version: 1.0.0
+## X-License: MIT
+## X-ChangeLog: CHANGELOG.md
+## X-Image: assets/placeholder.png
 ## Category: Dave's AddOns
 ## Category-enUS: Dave's AddOns
 ## IconTexture: Interface\Icons\INV_Misc_Bag_08
 ## SavedVariables: DavesBagsDB
+## OptionalDeps: DavesNotes, DavesGather, DavesQuests, DavesMobileFrames, DavesMobileMenu, DavesWallet, DavesAggro, DavesTackleBox
 
 DavesBags.lua

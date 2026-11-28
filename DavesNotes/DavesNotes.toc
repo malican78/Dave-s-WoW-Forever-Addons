@@ -5,6 +5,9 @@
 ## Notes: Lightweight 2-pane dark notebook and journal with pop-out notes.
 ## Author: Dave
 ## Version: 1.0.0
+## X-License: MIT
+## X-ChangeLog: CHANGELOG.md
+## X-Image: assets/placeholder.png
 ## Category: Dave's AddOns
 ## Category-enUS: Dave's AddOns
 ## IconTexture: 134331
