@@ -98,8 +98,10 @@ end
 -- Dave's Bags: Trash Grays Core Logic & Confirmation Popup
 -- =========================================================================
 local function GetMaxBagIndex()
-    local maxBag = (Constants and Constants.InventoryConstants and Constants.InventoryConstants.NumBagSlots) or NUM_BAG_SLOTS or 4
-    return NUM_TOTAL_EQUIPPED_BAG_SLOTS or (Enum.BagIndex and Enum.BagIndex.ReagentBag) or maxBag
+    if NUM_TOTAL_EQUIPPED_BAG_SLOTS then
+        return NUM_TOTAL_EQUIPPED_BAG_SLOTS
+    end
+    return (Constants and Constants.InventoryConstants and Constants.InventoryConstants.NumBagSlots) or NUM_BAG_SLOTS or 4
 end
 
 local function DeleteAllGrayItems()
@@ -109,7 +111,7 @@ local function DeleteAllGrayItems()
         local numSlots = C_Container.GetContainerNumSlots(bag)
         for slot = 1, numSlots do
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info and (info.quality == Enum.ItemQuality.Poor or info.quality == 0) and not info.isLocked then
+            if info and (info.quality == 0 or (Enum and Enum.ItemQuality and info.quality == Enum.ItemQuality.Poor)) and not info.isLocked then
                 C_Container.PickupContainerItem(bag, slot)
                 DeleteCursorItem()
                 deletedCount = deletedCount + 1
@@ -224,7 +226,14 @@ header:EnableMouse(true)
 header:RegisterForDrag("LeftButton")
 header:SetScript("OnMouseDown", function() BagFrame:Raise() end)
 header:SetScript("OnDragStart", function() BagFrame:Raise(); BagFrame:StartMoving() end)
-header:SetScript("OnDragStop", function() BagFrame:StopMovingOrSizing() end)
+header:SetScript("OnDragStop", function()
+    BagFrame:StopMovingOrSizing()
+    DavesBagsDB = DavesBagsDB or {}
+    local point, _, relPoint, x, y = BagFrame:GetPoint()
+    if point then
+        DavesBagsDB.pos = { point = point, relPoint = relPoint or "CENTER", x = x or 0, y = y or 0 }
+    end
+end)
 
 -- Title
 local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -819,7 +828,29 @@ end
 -- =========================================================
 -- Bank Snapshot Caching (Per-Character)
 -- =========================================================
-local BANK_CONTAINERS = { -1, 6, 7, 8, 9, 10, 11, 12 }
+local function GetBankContainers()
+    local containers = {}
+    if Enum and Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1 then
+        local firstTab = Enum.BagIndex.CharacterBankTab_1
+        local lastTab = Enum.BagIndex.CharacterBankTab_6 or (firstTab + 5)
+        for bagID = firstTab, lastTab do
+            table.insert(containers, bagID)
+        end
+        if #containers > 0 then
+            return containers
+        end
+    end
+
+    local bankContainer = (Enum and Enum.BagIndex and Enum.BagIndex.Bank) or BANK_CONTAINER or -1
+    table.insert(containers, bankContainer)
+
+    local firstBankBag = GetMaxBagIndex() + 1
+    local numBankSlots = (Constants and Constants.InventoryConstants and Constants.InventoryConstants.NumBankBagSlots) or NUM_BANKBAGSLOTS or 7
+    for bagID = firstBankBag, firstBankBag + numBankSlots - 1 do
+        table.insert(containers, bagID)
+    end
+    return containers
+end
 
 local function GetCharacterKey()
     local name, realm = UnitName("player"), GetRealmName()
@@ -846,7 +877,7 @@ local function CacheBankItems()
     local total = 0
     local free = 0
 
-    for _, bagID in ipairs(BANK_CONTAINERS) do
+    for _, bagID in ipairs(GetBankContainers()) do
         local numSlots = C_Container.GetContainerNumSlots(bagID)
         if numSlots and numSlots > 0 then
             local numFree = C_Container.GetContainerNumFreeSlots(bagID)
@@ -965,9 +996,21 @@ end
 -- Item Button Factory
 -- =========================================================
 local itemButtons = {}
+local bagParents = {}
+
+local function GetBagParent(bagID)
+    bagID = bagID or 0
+    if not bagParents[bagID] then
+        local p = CreateFrame("Frame", nil, bagContent)
+        p:SetAllPoints(bagContent)
+        p:SetID(bagID)
+        bagParents[bagID] = p
+    end
+    return bagParents[bagID]
+end
 
 local function CreateBagButton(index)
-    local btn = CreateFrame("ItemButton", "DavesBagsItemSlot" .. index, bagContent, "ContainerFrameItemButtonTemplate")
+    local btn = CreateFrame("ItemButton", "DavesBagsItemSlot" .. index, GetBagParent(0), "ContainerFrameItemButtonTemplate")
     btn:SetSize(BUTTON_SIZE, BUTTON_SIZE)
     btn:SetFrameLevel(bagContent:GetFrameLevel() + 2)
     btn:EnableMouse(true)
@@ -989,8 +1032,10 @@ local function CreateBagButton(index)
             if button == "RightButton" and IsAltKeyDown() and self._cachedLink then
                 ExportItemToDavesNotes(self._cachedLink, self._cachedInfo)
             end
-            self._prevSlotID = self:GetID()
-            self:SetID(0)
+            if not (InCombatLockdown and InCombatLockdown()) then
+                self._prevSlotID = self:GetID()
+                self:SetID(0)
+            end
             return
         end
 
@@ -1001,7 +1046,7 @@ local function CreateBagButton(index)
                 local link = C_Container.GetContainerItemLink(bagID, slotID)
                 local info = C_Container.GetContainerItemInfo(bagID, slotID)
                 local success = ExportItemToDavesNotes(link, info)
-                if success then
+                if success and not (InCombatLockdown and InCombatLockdown()) then
                     self._prevSlotID = slotID
                     self:SetID(0)
                 end
@@ -1010,7 +1055,7 @@ local function CreateBagButton(index)
     end)
 
     btn:HookScript("OnClick", function(self, button)
-        if self._prevSlotID then
+        if self._prevSlotID and not (InCombatLockdown and InCombatLockdown()) then
             self:SetID(self._prevSlotID)
             self._prevSlotID = nil
         end
@@ -1158,12 +1203,12 @@ function UpdateBagGrid()
 
     if not isShowingBank then
         title:SetText(isCategoryView and "Dave's Bags" or "Dave's Bags (Slot View)")
-        local reagentBagID = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or 5
+        local reagentBagID = (NUM_TOTAL_EQUIPPED_BAG_SLOTS and NUM_TOTAL_EQUIPPED_BAG_SLOTS >= 5 and Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or nil
         for bagID = 0, GetMaxBagIndex() do
             local numSlots = C_Container.GetContainerNumSlots(bagID)
             local numFree, bagType = C_Container.GetContainerNumFreeSlots(bagID)
             local isAmmoBag = (bagType == 1 or bagType == 2)
-            local isReagentBag = (bagID == reagentBagID) or (bagType ~= nil and bagType >= 8)
+            local isReagentBag = (reagentBagID ~= nil and bagID == reagentBagID) or (bagType ~= nil and bagType >= 8)
             freeSlots = freeSlots + (numFree or 0)
 
             for slotID = 1, numSlots do
@@ -1263,11 +1308,18 @@ function UpdateBagGrid()
         for i = 1, totalSlots do
             local item = orderedSlots[i]
             local btn = itemButtons[i]
-            btn:SetID(item.slotID or 0)
+            local bagID = item.bagID or 0
+            if not (InCombatLockdown and InCombatLockdown()) then
+                local targetParent = GetBagParent(bagID)
+                if btn:GetParent() ~= targetParent then
+                    btn:SetParent(targetParent)
+                end
+                btn:SetID(item.slotID or 0)
+            end
             if btn.SetBagID then
-                btn:SetBagID(item.bagID or 0)
+                btn:SetBagID(bagID)
             else
-                btn.bagID = item.bagID or 0
+                btn.bagID = bagID
             end
 
             btn._cachedLink = item.link
@@ -1363,11 +1415,18 @@ function UpdateBagGrid()
 
                 for idx, item in ipairs(itemsInCat) do
                     local btn = itemButtons[buttonIndex]
-                    btn:SetID(item.slotID or 0)
+                    local bagID = item.bagID or 0
+                    if not (InCombatLockdown and InCombatLockdown()) then
+                        local targetParent = GetBagParent(bagID)
+                        if btn:GetParent() ~= targetParent then
+                            btn:SetParent(targetParent)
+                        end
+                        btn:SetID(item.slotID or 0)
+                    end
                     if btn.SetBagID then
-                        btn:SetBagID(item.bagID or 0)
+                        btn:SetBagID(bagID)
                     else
-                        btn.bagID = item.bagID or 0
+                        btn.bagID = bagID
                     end
 
                     btn._cachedLink = item.link
@@ -1472,6 +1531,16 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
             else
                 isCategoryView = true
                 DavesBagsDB.isCategoryView = true
+            end
+            if DavesBagsDB.pos and DavesBagsDB.pos.point then
+                BagFrame:ClearAllPoints()
+                BagFrame:SetPoint(
+                    DavesBagsDB.pos.point,
+                    UIParent,
+                    DavesBagsDB.pos.relPoint or "CENTER",
+                    DavesBagsDB.pos.x or 0,
+                    DavesBagsDB.pos.y or 0
+                )
             end
         end
     end
@@ -1581,7 +1650,15 @@ local function InitializeBagSuppression()
     end
 end
 
+local lastToggleTime = 0
+
 local function ToggleUnifiedBag()
+    local now = GetTime and GetTime() or 0
+    if now > 0 and (now - lastToggleTime) < 0.05 then
+        return
+    end
+    lastToggleTime = now
+
     if BagFrame:IsShown() then
         BagFrame:Hide()
     else
