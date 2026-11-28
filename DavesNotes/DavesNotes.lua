@@ -1069,6 +1069,8 @@ local function toggleWindow()
     end
 end
 
+local UpdateMinimapButtonPosition
+
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:RegisterEvent("ADDON_LOADED")
@@ -1106,7 +1108,89 @@ initFrame:SetScript("OnEvent", function(_, event, arg1)
 
     SLASH_DAVESNOTES1 = "/dnotes"
     SLASH_DAVESNOTES2 = "/davesnotes"
-    SlashCmdList.DAVESNOTES = toggleWindow
+    SlashCmdList.DAVESNOTES = function(msg)
+        local cmd = (msg or ""):lower():match("^%s*(.-)%s*$")
+        if cmd == "minimap" then
+            db.hideMinimap = not db.hideMinimap
+            if DavesNotesMinimapBtn then
+                if db.hideMinimap then DavesNotesMinimapBtn:Hide() else DavesNotesMinimapBtn:Show() end
+            end
+            print("|cffffd100[Dave's Notes]|r Minimap button " .. (db.hideMinimap and "hidden." or "shown."))
+            return
+        end
+        toggleWindow()
+    end
+
+    if UpdateMinimapButtonPosition then
+        UpdateMinimapButtonPosition()
+    end
+    if DavesNotesMinimapBtn then
+        if db.hideMinimap then DavesNotesMinimapBtn:Hide() else DavesNotesMinimapBtn:Show() end
+    end
 
     tryHookCraftingFrames()
+end)
+
+-- =========================================================
+-- Minimap Button (Toggle Dave's Notes + Drag Around Rim)
+-- =========================================================
+local minimapBtn = CreateFrame("Button", "DavesNotesMinimapBtn", Minimap)
+minimapBtn:SetSize(32, 32)
+minimapBtn:SetFrameLevel(8)
+minimapBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+minimapBtn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+local mmIcon = minimapBtn:CreateTexture(nil, "BACKGROUND")
+mmIcon:SetSize(20, 20)
+mmIcon:SetPoint("TOPLEFT", 6, -6)
+mmIcon:SetTexture(134331)
+
+local mmBorder = minimapBtn:CreateTexture(nil, "OVERLAY")
+mmBorder:SetSize(54, 54)
+mmBorder:SetPoint("TOPLEFT", 0, 0)
+mmBorder:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+UpdateMinimapButtonPosition = function()
+    local angle = math.rad((db and db.minimapAngle) or 200)
+    local radius = (Minimap:GetWidth() / 2) + (minimapBtn:GetWidth() / 2)
+    local x = math.cos(angle) * radius
+    local y = math.sin(angle) * radius
+    minimapBtn:ClearAllPoints()
+    minimapBtn:SetPoint("CENTER", Minimap, "CENTER", x, y)
+end
+
+minimapBtn:SetScript("OnClick", function(_, button)
+    if button == "RightButton" then return end
+    toggleWindow()
+end)
+
+minimapBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:AddLine("Dave's Notes", 1, 0.82, 0.30)
+    GameTooltip:AddLine("Left-Click: Toggle Notes", 1, 1, 1)
+    GameTooltip:AddLine("Right-Click & Drag: Move around minimap", 0.7, 0.7, 0.7)
+    GameTooltip:Show()
+end)
+
+minimapBtn:SetScript("OnLeave", function()
+    GameTooltip:Hide()
+end)
+
+minimapBtn:RegisterForDrag("RightButton")
+local isDraggingMM = false
+minimapBtn:SetScript("OnDragStart", function() isDraggingMM = true end)
+minimapBtn:SetScript("OnDragStop", function() isDraggingMM = false end)
+
+minimapBtn:SetScript("OnUpdate", function()
+    if isDraggingMM then
+        local mx, my = Minimap:GetCenter()
+        local px, py = GetCursorPosition()
+        local scale = Minimap:GetEffectiveScale()
+        px, py = px / scale, py / scale
+        local angle = math.deg(math.atan2(py - my, px - mx))
+        if db then
+            db.minimapAngle = angle
+        end
+        UpdateMinimapButtonPosition()
+    end
 end)
