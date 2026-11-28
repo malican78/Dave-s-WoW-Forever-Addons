@@ -486,8 +486,12 @@ local function CreateMiniBar()
     applyWindowBackground(bar)
     createBorder(bar, WINDOW_BORDER_COLOR, 2)
 
-    bar:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    bar:SetScript("OnDragStart", function(self)
+        if InCombatLockdown and InCombatLockdown() then return end
+        self:StartMoving()
+    end)
     bar:SetScript("OnDragStop", function(self)
+        if InCombatLockdown and InCombatLockdown() then return end
         self:StopMovingOrSizing()
         InitDB()
         local pt, _, relPt, x, y = self:GetPoint()
@@ -535,7 +539,7 @@ local function CreateMiniBar()
     local castBtn = MakeBarBtn("DavesTackleCastBtn", 38, "SecureActionButtonTemplate", "Interface\\Icons\\Trade_Fishing")
     castBtn:SetAttribute("type", "spell")
     castBtn:SetAttribute("spell", "Fishing")
-    castBtn:RegisterForClicks("AnyUp", "AnyDown")
+    castBtn:RegisterForClicks("AnyUp")
     castBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("Cast Fishing", AQUA_COLOR[1], AQUA_COLOR[2], AQUA_COLOR[3])
@@ -548,7 +552,7 @@ local function CreateMiniBar()
     -- 3. Apply Best Lure Button (Secure Macro)
     local lureBtn = MakeBarBtn("DavesTackleLureBtn", 70, "SecureActionButtonTemplate", "Interface\\Icons\\INV_Misc_Orb_03")
     lureBtn:SetAttribute("type", "macro")
-    lureBtn:RegisterForClicks("AnyUp", "AnyDown")
+    lureBtn:RegisterForClicks("AnyUp")
     lureBtn.countText = lureBtn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     lureBtn.countText:SetPoint("BOTTOMRIGHT", lureBtn, "BOTTOMRIGHT", -1, 1)
     lureBtn:SetScript("OnEnter", function(self)
@@ -992,16 +996,20 @@ eventFrame:SetScript("OnUpdate", function(_, elapsed)
     end
 end)
 
+local worldMapHooked = false
+
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" and arg1 == addonName then
         InitDB()
         CreateMiniBar()
         RefreshMiniBar()
 
-        if WorldMapFrame and not WorldMapFrame._davesTackleHooked then
-            WorldMapFrame._davesTackleHooked = true
+        if WorldMapFrame and not worldMapHooked then
+            worldMapHooked = true
             WorldMapFrame:HookScript("OnShow", RefreshWorldMapPins)
-            hooksecurefunc(WorldMapFrame, "SetMapID", RefreshWorldMapPins)
+            if WorldMapFrame.SetMapID then
+                hooksecurefunc(WorldMapFrame, "SetMapID", RefreshWorldMapPins)
+            end
         end
 
         if type(DavesMobileMenu_RegisterAddon) == "function" then

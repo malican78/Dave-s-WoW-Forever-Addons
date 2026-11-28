@@ -15,7 +15,7 @@ DS.AutoCorrect = {
     ["wehn"] = "when", ["whne"] = "when", ["wher"] = "where", ["whcih"] = "which", ["whihc"] = "which",
     ["wihch"] = "which", ["thier"] = "their", ["tehir"] = "their", ["theer"] = "there", ["tehre"] = "there",
     ["tehm"] = "them", ["thme"] = "them", ["yuo"] = "you", ["yuor"] = "your", ["yrou"] = "your",
-    ["youre"] = "you're", ["abotu"] = "about", ["baout"] = "about", ["abot"] = "about",
+    ["abotu"] = "about", ["baout"] = "about", ["abot"] = "about",
     ["becuase"] = "because", ["becasue"] = "because", ["beacuse"] = "because", ["bcause"] = "because",
     ["becuse"] = "because", ["somthing"] = "something", ["somethign"] = "something", ["somehting"] = "something",
     ["somethng"] = "something", ["somone"] = "someone", ["someon"] = "someone", ["anyhting"] = "anything",
@@ -88,7 +88,7 @@ DS.AutoCorrect = {
     -- Gaming & WoW typos
     ["attck"] = "attack", ["atack"] = "attack", ["aucton"] = "auction", ["auctoin"] = "auction",
     ["charachter"] = "character", ["charcter"] = "character", ["crefting"] = "crafting",
-    ["crating"] = "crafting", ["damge"] = "damage", ["dammage"] = "damage", ["dmg"] = "dmg",
+    ["crating"] = "crafting", ["damge"] = "damage", ["dammage"] = "damage",
     ["dongeon"] = "dungeon", ["dungoen"] = "dungeon", ["dungen"] = "dungeon", ["dungon"] = "dungeon",
     ["enchaning"] = "enchanting", ["enchat"] = "enchant", ["equiped"] = "equipped",
     ["equipt"] = "equip", ["fihsing"] = "fishing", ["gathring"] = "gathering", ["geer"] = "gear",

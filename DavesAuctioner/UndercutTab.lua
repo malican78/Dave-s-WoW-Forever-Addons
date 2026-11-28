@@ -98,7 +98,8 @@ function DA.InitUndercutTab(parent)
             local name = (itemID and DA.GetItemInfo(itemID)) or ("Item #" .. tostring(itemID or "?"))
             local icon = (itemID and DA.GetItemIcon(itemID)) or "Interface\\Icons\\INV_Misc_QuestionMark"
             local qty = auc.quantity or 1
-            local yourUnit = math.floor((auc.buyoutAmount or 0) / math.max(1, qty))
+            local isCommodity = (C_AuctionHouse and C_AuctionHouse.GetItemCommodityStatus and itemID and Enum and Enum.ItemCommodityStatus and C_AuctionHouse.GetItemCommodityStatus(itemID) == Enum.ItemCommodityStatus.Commodity)
+            local yourUnit = isCommodity and (auc.buyoutAmount or 0) or math.floor((auc.buyoutAmount or 0) / math.max(1, qty))
             local marketLow = itemID and marketLowMap[itemID]
             local isUndercut = marketLow and marketLow > 0 and marketLow < yourUnit
             auc._isUndercut = isUndercut
@@ -167,6 +168,7 @@ function DA.InitUndercutTab(parent)
     end)
 
     cancelNextBtn:SetScript("OnClick", function()
+        if not (C_AuctionHouse and C_AuctionHouse.CancelAuction) then return end
         for _, auc in ipairs(ownedAuctions) do
             if auc.status == 0 and auc._isUndercut and auc.auctionID then
                 C_AuctionHouse.CancelAuction(auc.auctionID)

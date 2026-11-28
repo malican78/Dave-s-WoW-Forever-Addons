@@ -36,9 +36,13 @@ local addonToFrame = {
     ["Blizzard_ClassTalentUI"] = "ClassTalentFrame",
     ["Blizzard_PlayerSpells"] = "PlayerSpellsFrame",
     ["Blizzard_AuctionHouseUI"] = "AuctionHouseFrame",
-    ["Blizzard_TradeSkillUI"] = "TradeFrame",
+    ["Blizzard_TradeSkillUI"] = "TradeSkillFrame",
     ["Blizzard_ProfessionsBook"] = "ProfessionsBookFrame",
 }
+
+local function IsValidFrame(frame)
+    return type(frame) == "table" and type(frame.GetObjectType) == "function" and type(frame.SetMovable) == "function"
+end
 
 -- Restore saved positions cleanly
 local function RestoreFramePosition(frame)
@@ -71,7 +75,7 @@ end
 
 -- Make the frame draggable and lock its position instantly
 local function EnableDragging(frame)
-    if not frame or frame.isDaveMovable then return end
+    if not IsValidFrame(frame) or frame.isDaveMovable then return end
 
     local name = frame:GetName()
     frame:SetMovable(true)
@@ -92,9 +96,11 @@ local function EnableDragging(frame)
 
     dragHandle:HookScript("OnMouseUp", function(_, button)
         if button == "LeftButton" and frame.isMoving then
-            frame:StopMovingOrSizing()
             frame.isMoving = false
-            SaveFramePosition(frame)
+            if not (InCombatLockdown and InCombatLockdown()) then
+                frame:StopMovingOrSizing()
+                SaveFramePosition(frame)
+            end
         end
     end)
 
@@ -126,15 +132,16 @@ eventHandler:SetScript("OnEvent", function(self, event, arg1)
             DavesMobileFramesDB = DavesMobileFramesDB or {}
         end
 
-        local targetName = addonToFrame[arg1] or arg1
-        if _G[targetName] then
+        local targetName = addonToFrame[arg1]
+        if targetName and _G[targetName] then
             EnableDragging(_G[targetName])
         end
 
     elseif event == "PLAYER_LOGIN" then
         for _, name in ipairs(targetFrames) do
-            if _G[name] then
-                EnableDragging(_G[name])
+            local frameName = addonToFrame[name] or name
+            if _G[frameName] then
+                EnableDragging(_G[frameName])
             end
         end
 

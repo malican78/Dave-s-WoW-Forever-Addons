@@ -109,6 +109,10 @@ end
 
 function DA.StartFullScan()
     if isFullScanning then return end
+    if not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then
+        print("|cffffd100[Dave's Auctioner]|r Open the Auction House before starting a scan.")
+        return
+    end
     if not C_AuctionHouse or not C_AuctionHouse.ReplicateItems then
         DA.StartBagScan()
         return

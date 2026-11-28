@@ -1,4 +1,4 @@
-﻿local addonName, addon = ...
+local addonName, addon = ...
 
 -- =========================================================
 -- Theme & Color Palette (Matched to Dave's Notes & Bags)
@@ -188,11 +188,11 @@ function DavesGather_GetLocationsForItem(itemName)
 
         for _, node in ipairs(nodes) do
             local nodeName = string.lower(node.name or "")
-            local isMatch = (nodeName == lowerQuery) or string.find(nodeName, lowerQuery, 1, true) or string.find(lowerQuery, nodeName, 1, true)
+            local isMatch = (nodeName ~= "" and lowerQuery ~= "") and ((nodeName == lowerQuery) or string.find(nodeName, lowerQuery, 1, true) or string.find(lowerQuery, nodeName, 1, true))
 
             if not isMatch then
                 local coreName = string.gsub(lowerQuery, " ore", "")
-                if string.find(nodeName, coreName, 1, true) then
+                if nodeName ~= "" and coreName ~= "" and string.find(nodeName, coreName, 1, true) then
                     isMatch = true
                 end
             end
@@ -285,7 +285,7 @@ local PROFESSION_COLORS = {
 local function EnsureMapPinsFrame()
     if mapPinsFrame then return mapPinsFrame end
     if not WorldMapFrame or not WorldMapFrame.GetCanvas then return nil end
-    local canvas = WorldMapFrame:GetCanvas()
+    local canvas = WorldMapFrame.GetCanvas and WorldMapFrame:GetCanvas(); if not canvas then return end
     if not canvas then return nil end
     mapPinsFrame = CreateFrame("Frame", "DavesGatherMapOverlay", canvas)
     mapPinsFrame:SetAllPoints(canvas)
@@ -537,15 +537,15 @@ local function GetMapPin(index)
 end
 
 function RefreshWorldMapPins()
-    if not WorldMapFrame:IsShown() then return end
+    if not WorldMapFrame or not WorldMapFrame:IsShown() then return end
     local mapID = WorldMapFrame:GetMapID()
-    if not mapID or not DavesGatherDB.nodes[mapID] then
+    if not mapID or not DavesGatherDB or not DavesGatherDB.nodes or not DavesGatherDB.nodes[mapID] then
         for _, pin in ipairs(mapPinsPool) do pin:Hide() end
         return
     end
 
     local nodes = DavesGatherDB.nodes[mapID]
-    local canvas = WorldMapFrame:GetCanvas()
+    local canvas = WorldMapFrame.GetCanvas and WorldMapFrame:GetCanvas(); if not canvas then return end
     local canvasWidth = canvas:GetWidth()
     local canvasHeight = canvas:GetHeight()
 
@@ -583,10 +583,11 @@ function RefreshWorldMapPins()
     end
 end
 
+local _davesGatherWorldMapHooked = false
 local function InitWorldMapHooks()
     if not WorldMapFrame then return end
-    if not WorldMapFrame._davesGatherHooked then
-        WorldMapFrame._davesGatherHooked = true
+    if not _davesGatherWorldMapHooked then
+        _davesGatherWorldMapHooked = true
         if WorldMapFrame.OnMapChanged then
             hooksecurefunc(WorldMapFrame, "OnMapChanged", RefreshWorldMapPins)
         end
@@ -1712,7 +1713,6 @@ local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("UNIT_SPELLCAST_SENT")
 eventFrame:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 eventFrame:RegisterEvent("LOOT_OPENED")
-eventFrame:RegisterEvent("LOOT_READY")
 eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 eventFrame:RegisterEvent("ZONE_CHANGED")
 eventFrame:RegisterEvent("ZONE_CHANGED_INDOORS")
@@ -1733,7 +1733,7 @@ eventFrame:SetScript("OnEvent", function(self, event, unit, ...)
             lastGatherTime = GetTime()
         end
 
-    elseif event == "LOOT_OPENED" or event == "LOOT_READY" then
+    elseif event == "LOOT_OPENED" then
         local numItems = GetNumLootItems()
         for i = 1, numItems do
             local icon, name = GetLootSlotInfo(i)

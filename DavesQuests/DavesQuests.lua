@@ -26,6 +26,7 @@ if DavesQuestsDB.autoPinZone == nil then DavesQuestsDB.autoPinZone = false end
 local questRows = {}
 local questWindow = nil
 local needsRefreshAfterCombat = false
+local UpdateOptionsMenu = nil
 
 -- =========================================================
 -- Theme Helper Functions
@@ -376,8 +377,12 @@ local function BuildQuestWindow()
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
     if frame.SetResizable then frame:SetResizable(true) end
-    if frame.SetMinResize then frame:SetMinResize(350, 200) end
-    if frame.SetMaxResize then frame:SetMaxResize(350, 1200) end
+    if frame.SetResizeBounds then
+        frame:SetResizeBounds(350, 200, 350, 1200)
+    else
+        if frame.SetMinResize then frame:SetMinResize(350, 200) end
+        if frame.SetMaxResize then frame:SetMaxResize(350, 1200) end
+    end
     
     applyWindowBackground(frame)
     frame.blackBg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
@@ -476,8 +481,6 @@ local function BuildQuestWindow()
         return btn
     end
 
-    local UpdateOptionsMenu
-
     optionsMenu:SetSize(225, 216)
 
     local trackerOpt = CreateQuestMenuItem(optionsMenu, -5, function()
@@ -539,7 +542,21 @@ local function BuildQuestWindow()
         if questWindow then questWindow:RefreshQuests() end
     end)
     
-    local opacitySlider = CreateFrame("Slider", "DavesQuestsOpacitySlider", optionsMenu, "OptionsSliderTemplate")
+    local okSlider, opacitySlider = pcall(CreateFrame, "Slider", "DavesQuestsOpacitySlider", optionsMenu, "OptionsSliderTemplate")
+    if not okSlider or not opacitySlider then
+        opacitySlider = CreateFrame("Slider", "DavesQuestsOpacitySlider", optionsMenu, "BackdropTemplate")
+        opacitySlider:SetOrientation("HORIZONTAL")
+        opacitySlider:SetHeight(16)
+        opacitySlider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+        if opacitySlider.SetBackdrop then
+            opacitySlider:SetBackdrop({
+                bgFile = "Interface\\Buttons\\UI-SliderBar-Background",
+                edgeFile = "Interface\\Buttons\\UI-SliderBar-Border",
+                tile = true, tileSize = 8, edgeSize = 8,
+                insets = { left = 3, right = 3, top = 6, bottom = 6 },
+            })
+        end
+    end
     opacitySlider:SetPoint("TOP", optionsMenu, "TOP", 0, -181)
     opacitySlider:SetWidth(180)
     opacitySlider:SetMinMaxValues(0, 1)
@@ -547,9 +564,9 @@ local function BuildQuestWindow()
     opacitySlider:SetObeyStepOnDrag(true)
     opacitySlider:SetValue(DavesQuestsDB.bgOpacity or 0.0)
     
-    _G[opacitySlider:GetName() .. "Low"]:SetText("0%")
-    _G[opacitySlider:GetName() .. "High"]:SetText("100%")
-    _G[opacitySlider:GetName() .. "Text"]:SetText("Tracker Background Opacity")
+    if _G[opacitySlider:GetName() .. "Low"] then _G[opacitySlider:GetName() .. "Low"]:SetText("0%") end
+    if _G[opacitySlider:GetName() .. "High"] then _G[opacitySlider:GetName() .. "High"]:SetText("100%") end
+    if _G[opacitySlider:GetName() .. "Text"] then _G[opacitySlider:GetName() .. "Text"]:SetText("Tracker Background Opacity") end
     
     opacitySlider:SetScript("OnValueChanged", function(self, value)
         DavesQuestsDB.bgOpacity = value
@@ -704,7 +721,7 @@ local function BuildQuestWindow()
             row.itemBtn:SetPoint("TOPRIGHT", row.pinBtn, "BOTTOMRIGHT", -2, -4)
             row.itemBtn:SetFrameLevel(row:GetFrameLevel() + 15)
             row.itemBtn:EnableMouse(true)
-            row.itemBtn:RegisterForClicks("AnyUp", "AnyDown")
+            row.itemBtn:RegisterForClicks("AnyUp")
             row.itemBtn:SetAttribute("type", "item")
             row.itemBtn:SetAttribute("type1", "item")
             
@@ -1379,39 +1396,37 @@ local function FocusQuestInDavesQuests(qID)
     end
 end
 
-local hookedMapFuncs = false
+local hookedMapFuncs = {}
 local function TryHookMapFuncs()
-    if hookedMapFuncs then return end
-    
-    if type(QuestMapFrame_OpenToQuestDetails) == "function" then
+    if not hookedMapFuncs.OpenToDetails and type(QuestMapFrame_OpenToQuestDetails) == "function" then
         hooksecurefunc("QuestMapFrame_OpenToQuestDetails", FocusQuestInDavesQuests)
-        hookedMapFuncs = true
+        hookedMapFuncs.OpenToDetails = true
     end
-    if type(QuestMapFrame_ShowQuestDetails) == "function" then
+    if not hookedMapFuncs.ShowDetails and type(QuestMapFrame_ShowQuestDetails) == "function" then
         hooksecurefunc("QuestMapFrame_ShowQuestDetails", FocusQuestInDavesQuests)
-        hookedMapFuncs = true
+        hookedMapFuncs.ShowDetails = true
     end
-    if C_SuperTrack and type(C_SuperTrack.SetSuperTrackedQuestID) == "function" then
+    if not hookedMapFuncs.SuperTrack and C_SuperTrack and type(C_SuperTrack.SetSuperTrackedQuestID) == "function" then
         hooksecurefunc(C_SuperTrack, "SetSuperTrackedQuestID", FocusQuestInDavesQuests)
-        hookedMapFuncs = true
+        hookedMapFuncs.SuperTrack = true
     end
-    if type(QuestPOI_SelectButton) == "function" then
+    if not hookedMapFuncs.POISelect and type(QuestPOI_SelectButton) == "function" then
         hooksecurefunc("QuestPOI_SelectButton", function(poiButton)
             if poiButton and poiButton.questID then
                 FocusQuestInDavesQuests(poiButton.questID)
             end
         end)
-        hookedMapFuncs = true
+        hookedMapFuncs.POISelect = true
     end
-    if type(QuestLog_SetSelection) == "function" then
+    if not hookedMapFuncs.QuestLogSelect and type(QuestLog_SetSelection) == "function" then
         hooksecurefunc("QuestLog_SetSelection", function(questLogIndex)
-            if not C_QuestLog then return end
+            if not C_QuestLog or not C_QuestLog.GetInfo then return end
             local info = C_QuestLog.GetInfo(questLogIndex)
             if info and info.questID then
                 FocusQuestInDavesQuests(info.questID)
             end
         end)
-        hookedMapFuncs = true
+        hookedMapFuncs.QuestLogSelect = true
     end
 end
 
@@ -1424,7 +1439,7 @@ eventFrame:RegisterEvent("QUEST_REMOVED")
 eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 eventFrame:RegisterEvent("PLAYER_LOGIN")
 eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
-eventFrame:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
+pcall(eventFrame.RegisterEvent, eventFrame, "EDIT_MODE_LAYOUTS_UPDATED")
 
 local objectiveCache = {}
 local function CheckForQuestProgress()

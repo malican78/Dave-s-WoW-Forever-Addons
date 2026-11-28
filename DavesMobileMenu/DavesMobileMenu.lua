@@ -260,7 +260,8 @@ RefreshMenuLayout = function()
             btn:SetScript("OnEnter", function(self)
                 ExpandDock()
                 if not self.data then return end
-                GameTooltip:SetOwner(self, isVertical and "ANCHOR_RIGHT" or "ANCHOR_TOP")
+                local isVert = (DavesMobileMenuDB and DavesMobileMenuDB.orientation == "VERTICAL")
+                GameTooltip:SetOwner(self, isVert and "ANCHOR_RIGHT" or "ANCHOR_TOP")
                 GameTooltip:AddLine(self.data.title, 1, 0.82, 0)
                 GameTooltip:AddLine("Left-Click to toggle  |  Right-Click for menu options", 0.7, 0.7, 0.7)
                 GameTooltip:Show()
@@ -620,6 +621,14 @@ end
 local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("PLAYER_LOGIN")
 eventFrame:SetScript("OnEvent", function()
+    -- Ensure SavedVariables defaults exist after disk load
+    DavesMobileMenuDB = DavesMobileMenuDB or {}
+    if DavesMobileMenuDB.showMenu == nil then DavesMobileMenuDB.showMenu = true end
+    if DavesMobileMenuDB.x == nil then DavesMobileMenuDB.x = 0 end
+    if DavesMobileMenuDB.y == nil then DavesMobileMenuDB.y = -200 end
+    if DavesMobileMenuDB.orientation == nil then DavesMobileMenuDB.orientation = "HORIZONTAL" end
+    if DavesMobileMenuDB.collapseMode == nil then DavesMobileMenuDB.collapseMode = false end
+
     -- Restore saved position
     local pt = DavesMobileMenuDB.point or "CENTER"
     local rpt = DavesMobileMenuDB.relPoint or "CENTER"

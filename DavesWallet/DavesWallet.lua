@@ -261,6 +261,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
                 lastSession.diff = lastSession.diff + finalDiff
                 
                 -- Merge breakdowns
+                lastSession.breakdown = lastSession.breakdown or {}
                 for k, v in pairs(sessionBreakdown) do
                     lastSession.breakdown[k] = (lastSession.breakdown[k] or 0) + v
                 end
@@ -294,20 +295,23 @@ SlashCmdList["DAVESWALLET"] = function(msg)
     end
 end
 
+local historyFrame
+
 StaticPopupDialogs["DAVESWALLET_CONFIRM_PURGE"] = {
     text = "Are you sure you want to delete ALL Dave's Wallet history?\n\nType 'DELETE' below to confirm.",
     button1 = "Purge",
     button2 = "Cancel",
     hasEditBox = true,
     OnShow = function(self)
-        local btn1 = _G[self:GetName() .. "Button1"]
+        local btn1 = self.button1 or _G[self:GetName() .. "Button1"]
         if btn1 then btn1:Disable() end
-        local editBox = _G[self:GetName() .. "EditBox"]
+        local editBox = self.editBox or _G[self:GetName() .. "EditBox"]
         if editBox then editBox:SetFocus() end
     end,
     EditBoxOnTextChanged = function(self)
         local text = self:GetText()
-        local btn1 = _G[self:GetParent():GetName() .. "Button1"]
+        local parent = self:GetParent()
+        local btn1 = (parent and parent.button1) or (parent and _G[parent:GetName() .. "Button1"])
         if btn1 then
             if text == "DELETE" then
                 btn1:Enable()
@@ -327,14 +331,15 @@ StaticPopupDialogs["DAVESWALLET_CONFIRM_PURGE"] = {
             sessionStartTime = time()
             sessionBreakdown = {
                 ["Bank"] = 0,
-                ["Loot"] = 0,
+                ["Travel"] = 0,
+                ["Trainer"] = 0,
                 ["Other"] = 0,
                 ["Vendor"] = 0,
                 ["Mail"] = 0,
                 ["Auction"] = 0,
                 ["Trade"] = 0,
-                ["Quest"] = 0,
             }
+            if UpdateMoneyDisplay then UpdateMoneyDisplay() end
         end
         
         if historyFrame and historyFrame.dropdownMenu then historyFrame.dropdownMenu:Hide() end
@@ -364,7 +369,7 @@ StaticPopupDialogs["DAVESWALLET_CONFIRM_PURGE"] = {
 -- =========================================================
 -- History Frame (Pop-out Graph)
 -- =========================================================
-local historyFrame = CreateFrame("Frame", "DavesWalletHistoryFrame", UIParent)
+historyFrame = CreateFrame("Frame", "DavesWalletHistoryFrame", UIParent)
 historyFrame:SetSize(400, 400)
 historyFrame:SetPoint("CENTER", UIParent, "CENTER", 0, -50)
 historyFrame:SetMovable(true)

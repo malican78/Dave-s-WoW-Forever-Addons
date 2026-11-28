@@ -548,7 +548,20 @@ local function ToggleConfigFrame()
         sliderLabel:SetPoint("TOPLEFT", configFrame, "TOPLEFT", 18, -336)
         sliderLabel:SetText(string.format("Glow Intensity: %d%%", math.floor((DavesAggroDB.intensity or 0.85) * 100)))
 
-        local slider = CreateFrame("Slider", "DavesAggroIntensitySlider", configFrame, "OptionsSliderTemplate")
+        local ok, slider = pcall(CreateFrame, "Slider", "DavesAggroIntensitySlider", configFrame, "OptionsSliderTemplate")
+        if not ok or not slider then
+            slider = CreateFrame("Slider", "DavesAggroIntensitySlider", configFrame, "BackdropTemplate")
+            slider:SetOrientation("HORIZONTAL")
+            slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+            if slider.SetBackdrop then
+                slider:SetBackdrop({
+                    bgFile = "Interface\\Buttons\\UI-SliderBar-Background",
+                    edgeFile = "Interface\\Buttons\\UI-SliderBar-Border",
+                    tile = true, tileSize = 8, edgeSize = 8,
+                    insets = { left = 3, right = 3, top = 6, bottom = 6 },
+                })
+            end
+        end
         slider:SetSize(245, 16)
         slider:SetPoint("TOPLEFT", sliderLabel, "BOTTOMLEFT", 0, -6)
         slider:SetMinMaxValues(0.2, 1.0)
@@ -605,12 +618,14 @@ eventFrame:RegisterEvent("UNIT_THREAT_LIST_UPDATE")
 eventFrame:RegisterEvent("UNIT_PET")
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
-    if event == "ADDON_LOADED" and arg1 == addonName then
-        InitDB()
-        EnsureUnitGlows()
+    if event == "ADDON_LOADED" then
+        if arg1 == addonName then
+            InitDB()
+            EnsureUnitGlows()
 
-        if type(DavesMobileMenu_RegisterAddon) == "function" then
-            DavesMobileMenu_RegisterAddon("DavesAggro", "Dave's Aggro", 132090, ToggleConfigFrame)
+            if type(DavesMobileMenu_RegisterAddon) == "function" then
+                DavesMobileMenu_RegisterAddon("DavesAggro", "Dave's Aggro", 132090, ToggleConfigFrame)
+            end
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
         if not testState then
@@ -628,9 +643,7 @@ SlashCmdList["DAVESAGGRO"] = function(msg)
     if cmd == "test" then
         CycleTestPreview()
     elseif cmd == "off" then
-        testState = nil
-        RefreshThreat()
-        print("|cff00ff00Dave's Aggro:|r Preview cleared.")
+        StopTestPreview()
     else
         ToggleConfigFrame()
     end
