@@ -370,7 +370,7 @@ StaticPopupDialogs["DAVESWALLET_CONFIRM_PURGE"] = {
 -- History Frame (Pop-out Graph)
 -- =========================================================
 historyFrame = CreateFrame("Frame", "DavesWalletHistoryFrame", UIParent)
-historyFrame:SetSize(400, 400)
+historyFrame:SetSize(480, 450)
 historyFrame:SetPoint("CENTER", UIParent, "CENTER", 0, -50)
 historyFrame:SetMovable(true)
 historyFrame:EnableMouse(true)
@@ -385,7 +385,7 @@ historyFrame:SetScript("OnMouseDown", function() historyFrame:Raise() end)
 local histHeader = CreateFrame("Frame", nil, historyFrame)
 histHeader:SetPoint("TOPLEFT", historyFrame, "TOPLEFT", 4, -4)
 histHeader:SetPoint("TOPRIGHT", historyFrame, "TOPRIGHT", -4, -4)
-histHeader:SetHeight(30)
+histHeader:SetHeight(34)
 applyWindowBackground(histHeader)
 createBorder(histHeader, WINDOW_BORDER_COLOR, 2)
 
@@ -395,8 +395,8 @@ histHeader:SetScript("OnMouseDown", function() historyFrame:Raise() end)
 histHeader:SetScript("OnDragStart", function() historyFrame:Raise(); historyFrame:StartMoving() end)
 histHeader:SetScript("OnDragStop", function() historyFrame:StopMovingOrSizing() end)
 
-historyFrame.title = histHeader:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-historyFrame.title:SetPoint("TOPLEFT", histHeader, "TOPLEFT", 12, -8)
+historyFrame.title = histHeader:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+historyFrame.title:SetPoint("LEFT", histHeader, "LEFT", 12, 0)
 historyFrame.title:SetText("Dave's Wallet - Session History")
 historyFrame.title:SetTextColor(GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
 
@@ -405,7 +405,7 @@ histCloseBtn:SetPoint("RIGHT", histHeader, "RIGHT", -2, 0)
 histCloseBtn:SetScript("OnClick", function() historyFrame:Hide() end)
 
 local purgeBtn = CreateFrame("Button", nil, histHeader, "UIPanelButtonTemplate")
-purgeBtn:SetSize(60, 22)
+purgeBtn:SetSize(64, 24)
 purgeBtn:SetPoint("RIGHT", histCloseBtn, "LEFT", -4, 0)
 purgeBtn:SetText("Purge")
 purgeBtn:SetScript("OnClick", function()
@@ -415,13 +415,13 @@ end)
 historyFrame.currentPage = 1
 
 local dropdownBtn = CreateFrame("Button", nil, historyFrame, "UIPanelButtonTemplate")
-dropdownBtn:SetSize(225, 22)
-dropdownBtn:SetPoint("TOP", historyFrame, "TOP", 0, -35)
+dropdownBtn:SetSize(255, 24)
+dropdownBtn:SetPoint("TOP", historyFrame, "TOP", 0, -42)
 dropdownBtn:SetText("Select Range v")
 historyFrame.dropdownBtn = dropdownBtn
 
 local dropdownMenu = CreateFrame("Frame", nil, historyFrame)
-dropdownMenu:SetSize(225, 100)
+dropdownMenu:SetSize(255, 100)
 dropdownMenu:SetPoint("TOP", dropdownBtn, "BOTTOM", 0, -2)
 dropdownMenu:SetFrameStrata("DIALOG")
 dropdownMenu:SetToplevel(true)
@@ -520,18 +520,18 @@ local function DrawGraph()
     historyFrame.leftBtn:SetEnabled(historyFrame.currentPage < numPages)
     historyFrame.rightBtn:SetEnabled(historyFrame.currentPage > 1)
     
-    local optionsHeight = numPages * 22
+    local optionsHeight = numPages * 25
     historyFrame.dropdownMenu:SetHeight(10 + optionsHeight)
     
     for i=1, numPages do
         local btn = historyFrame.menuItems[i]
         if not btn then
             btn = CreateFrame("Button", nil, historyFrame.dropdownMenu)
-            btn:SetHeight(20)
+            btn:SetHeight(23)
             btn.highlight = btn:CreateTexture(nil, "HIGHLIGHT")
             setTextureColor(btn.highlight, 0.85, 0.70, 0.40, 0.4)
             btn.highlight:SetAllPoints(btn)
-            btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
             btn.text:SetPoint("LEFT", btn, "LEFT", 6, 0)
             btn.text:SetPoint("RIGHT", btn, "RIGHT", -4, 0)
             btn.text:SetJustifyH("LEFT")
@@ -552,7 +552,7 @@ local function DrawGraph()
         end
         
         btn:ClearAllPoints()
-        btn:SetPoint("TOPLEFT", historyFrame.dropdownMenu, "TOPLEFT", 5, -5 - ((i-1)*22))
+        btn:SetPoint("TOPLEFT", historyFrame.dropdownMenu, "TOPLEFT", 5, -5 - ((i-1)*25))
         btn:SetPoint("RIGHT", historyFrame.dropdownMenu, "RIGHT", -5, 0)
         btn:SetScript("OnClick", function()
             historyFrame.currentPage = i
@@ -583,10 +583,10 @@ local function DrawGraph()
     end
     if maxVal == 0 then maxVal = 1 end
     
-    local graphWidth = 360
-    local graphHeight = 160
+    local graphWidth = 440
+    local graphHeight = 180
     local startX = 20
-    local startY = -100
+    local startY = -105
     
     if not historyFrame.zeroLine then
         historyFrame.zeroLine = historyFrame:CreateTexture(nil, "ARTWORK")
@@ -596,7 +596,7 @@ local function DrawGraph()
     end
     
     local barWidth = graphWidth / maxBars
-    local padding = 4
+    local padding = 5
     
     for i, entry in ipairs(displaySessions) do
         local bar = historyFrame.bars[i]
@@ -605,12 +605,12 @@ local function DrawGraph()
             bar.tex = bar:CreateTexture(nil, "ARTWORK")
             bar.tex:SetAllPoints()
             
-            bar.profitText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            bar.profitText:SetFont("Fonts\\FRIZQT__.TTF", 8, "OUTLINE")
+            bar.profitText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            bar.profitText:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
             
-            bar.durationText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            bar.durationText:SetFont("Fonts\\FRIZQT__.TTF", 8, "OUTLINE")
-            bar.durationText:SetTextColor(0.8, 0.8, 0.8)
+            bar.durationText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            bar.durationText:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE")
+            bar.durationText:SetTextColor(0.85, 0.85, 0.85)
             
             bar:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -733,7 +733,7 @@ local function DrawGraph()
         local panel = CreateFrame("Frame", nil, historyFrame)
         panel:SetPoint("BOTTOMLEFT", historyFrame, "BOTTOMLEFT", 12, 12)
         panel:SetPoint("BOTTOMRIGHT", historyFrame, "BOTTOMRIGHT", -12, 12)
-        panel:SetHeight(90)
+        panel:SetHeight(118)
         
         panel.bg = panel:CreateTexture(nil, "BACKGROUND")
         setTextureColor(panel.bg, 0, 0, 0, 0.2)
@@ -741,31 +741,31 @@ local function DrawGraph()
         createBorder(panel, WINDOW_BORDER_COLOR, 1)
         historyFrame.statsPanel = panel
         
-        local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         title:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, -8)
         title:SetText("Recent Sessions Summary:")
         title:SetTextColor(GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
         
-        panel.stat1 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        panel.stat1 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         panel.stat1:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
         
-        panel.stat2 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        panel.stat2:SetPoint("TOPLEFT", panel.stat1, "BOTTOMLEFT", 0, -4)
+        panel.stat2 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        panel.stat2:SetPoint("TOPLEFT", panel.stat1, "BOTTOMLEFT", 0, -6)
 
-        panel.stat3 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        panel.stat3:SetPoint("TOPLEFT", panel.stat2, "BOTTOMLEFT", 0, -4)
+        panel.stat3 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        panel.stat3:SetPoint("TOPLEFT", panel.stat2, "BOTTOMLEFT", 0, -6)
         
-        panel.stat6 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        panel.stat6:SetPoint("TOPLEFT", panel.stat3, "BOTTOMLEFT", 0, -4)
+        panel.stat6 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        panel.stat6:SetPoint("TOPLEFT", panel.stat3, "BOTTOMLEFT", 0, -6)
         
-        panel.stat4 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        panel.stat4:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 190, -8)
+        panel.stat4 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        panel.stat4:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 235, -8)
         
-        panel.stat5 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        panel.stat5:SetPoint("TOPLEFT", panel.stat4, "BOTTOMLEFT", 0, -4)
+        panel.stat5 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        panel.stat5:SetPoint("TOPLEFT", panel.stat4, "BOTTOMLEFT", 0, -6)
         
-        panel.stat7 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        panel.stat7:SetPoint("TOPLEFT", panel.stat5, "BOTTOMLEFT", 0, -4)
+        panel.stat7 = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        panel.stat7:SetPoint("TOPLEFT", panel.stat5, "BOTTOMLEFT", 0, -6)
     end
     
     local p = historyFrame.statsPanel

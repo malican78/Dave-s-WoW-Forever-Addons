@@ -25,6 +25,9 @@ local UpdateBagActionsMenu
 local UpdateBagWidget
 local ToggleBagWidget
 local UpdateBagSlotsDrawer
+local ToggleCategoryManager
+local ShowItemCategoryMenu
+local HideItemCategoryMenu
 
 -- Database Initialization
 DavesBagsDB = DavesBagsDB or {}
@@ -66,7 +69,11 @@ local function createBorder(frame, color, thickness)
 end
 
 local function applyWindowBackground(frame)
-    frame.background = frame:CreateTexture(nil, "BACKGROUND")
+    frame.darkBg = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
+    setTextureColor(frame.darkBg, 0.05, 0.04, 0.03, 1)
+    frame.darkBg:SetAllPoints(frame)
+
+    frame.background = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
     frame.background:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Background")
     frame.background:SetAllPoints(frame)
     if frame.background.SetHorizTile then frame.background:SetHorizTile(true) end
@@ -440,7 +447,7 @@ end)
 
 -- Actions Dropdown Menu Frame
 local bagActionsMenu = CreateFrame("Frame", nil, BagFrame)
-bagActionsMenu:SetSize(185, 118)
+bagActionsMenu:SetSize(200, 192)
 bagActionsMenu:SetPoint("TOPRIGHT", menuBtn, "BOTTOMRIGHT", 0, 0)
 bagActionsMenu:SetFrameStrata("FULLSCREEN_DIALOG")
 bagActionsMenu:SetToplevel(true)
@@ -455,7 +462,7 @@ bagActionsMenu:Hide()
 
 local function CreateBagMenuItem(parent, yOffset, onClick)
     local btn = CreateFrame("Button", nil, parent)
-    btn:SetSize(175, 20)
+    btn:SetSize(190, 20)
     btn:SetPoint("TOPLEFT", parent, "TOPLEFT", 5, yOffset)
 
     btn.highlight = btn:CreateTexture(nil, "HIGHLIGHT")
@@ -522,6 +529,62 @@ local widgetToggleBtn = CreateBagMenuItem(bagActionsMenu, -93, function()
     UpdateBagActionsMenu()
 end)
 
+local manageCategoriesBtn = CreateBagMenuItem(bagActionsMenu, -115, function()
+    bagActionsMenu:Hide()
+    if ToggleCategoryManager then ToggleCategoryManager() end
+end)
+
+local bagOpacityLabel = bagActionsMenu:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+bagOpacityLabel:SetPoint("TOP", bagActionsMenu, "TOP", 0, -140)
+bagOpacityLabel:SetTextColor(0.12, 0.09, 0.05)
+bagOpacityLabel:SetText("Background Opacity: 100%")
+
+local okOpacitySlider, bagOpacitySlider = pcall(CreateFrame, "Slider", "DavesBagsOpacitySlider", bagActionsMenu, "OptionsSliderTemplate")
+if not okOpacitySlider or not bagOpacitySlider then
+    bagOpacitySlider = CreateFrame("Slider", "DavesBagsOpacitySlider", bagActionsMenu, "BackdropTemplate")
+    bagOpacitySlider:SetOrientation("HORIZONTAL")
+    bagOpacitySlider:SetHeight(16)
+    bagOpacitySlider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+    if bagOpacitySlider.SetBackdrop then
+        bagOpacitySlider:SetBackdrop({
+            bgFile = "Interface\\Buttons\\UI-SliderBar-Background",
+            edgeFile = "Interface\\Buttons\\UI-SliderBar-Border",
+            tile = true, tileSize = 8, edgeSize = 8,
+            insets = { left = 3, right = 3, top = 6, bottom = 6 },
+        })
+    end
+end
+bagOpacitySlider:SetPoint("TOP", bagActionsMenu, "TOP", 0, -158)
+bagOpacitySlider:SetWidth(168)
+bagOpacitySlider:SetMinMaxValues(0, 1)
+bagOpacitySlider:SetValueStep(0.05)
+bagOpacitySlider:SetObeyStepOnDrag(true)
+if _G[bagOpacitySlider:GetName() .. "Low"] then
+    _G[bagOpacitySlider:GetName() .. "Low"]:SetText("0%")
+    _G[bagOpacitySlider:GetName() .. "Low"]:SetTextColor(0.25, 0.20, 0.12)
+end
+if _G[bagOpacitySlider:GetName() .. "High"] then
+    _G[bagOpacitySlider:GetName() .. "High"]:SetText("100%")
+    _G[bagOpacitySlider:GetName() .. "High"]:SetTextColor(0.25, 0.20, 0.12)
+end
+if _G[bagOpacitySlider:GetName() .. "Text"] then
+    _G[bagOpacitySlider:GetName() .. "Text"]:SetText("")
+end
+
+local isDraggingOpacity = false
+local ApplyBagBackgroundOpacity
+
+bagOpacitySlider:SetScript("OnMouseDown", function() isDraggingOpacity = true end)
+bagOpacitySlider:SetScript("OnMouseUp", function() isDraggingOpacity = false end)
+bagOpacitySlider:SetScript("OnValueChanged", function(_, value)
+    value = math.floor(value * 100 + 0.5) / 100
+    DavesBagsDB = DavesBagsDB or {}
+    DavesBagsDB.bgOpacity = value
+    if ApplyBagBackgroundOpacity then
+        ApplyBagBackgroundOpacity(value)
+    end
+end)
+
 function UpdateBagActionsMenu()
     categoryToggleBtn.text:SetText(isCategoryView and "• Switch to: Slot View" or "• Switch to: Category View")
     bankToggleBtn.text:SetText(isShowingBank and "• View Bags" or "• View Bank")
@@ -538,10 +601,16 @@ function UpdateBagActionsMenu()
 
     local widgetShown = DavesBagsDB and DavesBagsDB.widget and DavesBagsDB.widget.show ~= false
     widgetToggleBtn.text:SetText(widgetShown and "• Hide HUD Bar" or "• Show HUD Bar")
+    manageCategoriesBtn.text:SetText("• Manage Categories...")
+
+    local alpha = (DavesBagsDB and DavesBagsDB.bgOpacity ~= nil) and DavesBagsDB.bgOpacity or 1.0
+    bagOpacitySlider:SetValue(alpha)
+    bagOpacityLabel:SetText(string.format("Background Opacity: %d%%", math.floor(alpha * 100 + 0.5)))
 end
 
 local function CheckBagActionsHover()
-    if not (bagActionsMenu:IsMouseOver() or menuBtn:IsMouseOver()) then
+    if isDraggingOpacity then return end
+    if not (bagActionsMenu:IsMouseOver() or menuBtn:IsMouseOver() or bagOpacitySlider:IsMouseOver()) then
         bagActionsMenu:Hide()
     end
 end
@@ -570,9 +639,11 @@ end)
 
 BagFrame:HookScript("OnHide", function()
     bagActionsMenu:Hide()
+    if HideItemCategoryMenu then HideItemCategoryMenu() end
 end)
 BagFrame:HookScript("OnMouseDown", function()
     bagActionsMenu:Hide()
+    if HideItemCategoryMenu then HideItemCategoryMenu() end
 end)
 
 -- =========================================================
@@ -584,6 +655,19 @@ footer:SetPoint("BOTTOMRIGHT", BagFrame, "BOTTOMRIGHT", -4, 4)
 footer:SetHeight(FOOTER_HEIGHT)
 applyWindowBackground(footer)
 createBorder(footer, WINDOW_BORDER_COLOR, 2)
+
+ApplyBagBackgroundOpacity = function(alpha)
+    alpha = math.max(0, math.min(1, alpha or 1.0))
+    for _, f in ipairs({ BagFrame, header, footer, bagSlotsDrawer }) do
+        if f then
+            if f.darkBg then f.darkBg:SetAlpha(alpha) end
+            if f.background then f.background:SetAlpha(alpha) end
+        end
+    end
+    if bagOpacityLabel then
+        bagOpacityLabel:SetText(string.format("Background Opacity: %d%%", math.floor(alpha * 100 + 0.5)))
+    end
+end
 
 local moneyText = footer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 moneyText:SetPoint("RIGHT", footer, "RIGHT", -10, 0)
@@ -1028,6 +1112,28 @@ local function CreateBagButton(index)
     end
 
     btn:HookScript("PreClick", function(self, button)
+        if button == "RightButton" and IsControlKeyDown() then
+            local bagID = self:GetBagID()
+            local slotID = self:GetID()
+            local itemID = self._cachedInfo and self._cachedInfo.itemID
+            local link = self._cachedLink
+            if not itemID and bagID and slotID and slotID > 0 then
+                local info = C_Container.GetContainerItemInfo(bagID, slotID)
+                if info then
+                    itemID = info.itemID
+                    link = link or info.hyperlink or (C_Container.GetContainerItemLink and C_Container.GetContainerItemLink(bagID, slotID))
+                end
+            end
+            if itemID and ShowItemCategoryMenu then
+                ShowItemCategoryMenu(self, itemID, link)
+                if not (InCombatLockdown and InCombatLockdown()) then
+                    self._prevSlotID = slotID
+                    self:SetID(0)
+                end
+                return
+            end
+        end
+
         if isShowingBank and not (BankFrame and BankFrame:IsShown()) then
             if button == "RightButton" and IsAltKeyDown() and self._cachedLink then
                 ExportItemToDavesNotes(self._cachedLink, self._cachedInfo)
@@ -1090,10 +1196,394 @@ local CATEGORY_ORDER = {
     "Quest",
     "Junk",
     "Miscellaneous",
+    "Ammo (Normal Bags)",
     "Ammo / Quiver",
     "Reagent Bag",
     "Empty Slots"
 }
+
+-- =========================================================
+-- Custom Categories Storage, Manager & Context Menu
+-- =========================================================
+local function EnsureCustomCategoryDB()
+    DavesBagsDB = DavesBagsDB or {}
+    DavesBagsDB.customCategories = DavesBagsDB.customCategories or {}
+    DavesBagsDB.itemCategories = DavesBagsDB.itemCategories or {}
+end
+
+local function IsBuiltInCategory(name)
+    local lower = string.lower(name or "")
+    for _, cat in ipairs(CATEGORY_ORDER) do
+        if string.lower(cat) == lower then return true end
+    end
+    return false
+end
+
+local function GetEffectiveCategoryOrder()
+    EnsureCustomCategoryDB()
+    local order = {}
+    local seen = {}
+    for _, cat in ipairs(DavesBagsDB.customCategories) do
+        if cat and cat ~= "" and not seen[cat] then
+            table.insert(order, cat)
+            seen[cat] = true
+        end
+    end
+    for _, cat in ipairs(CATEGORY_ORDER) do
+        if not seen[cat] then
+            table.insert(order, cat)
+            seen[cat] = true
+        end
+    end
+    return order
+end
+
+local RefreshCategoryManager
+
+local function AddCustomCategory(rawName)
+    EnsureCustomCategoryDB()
+    local name = (rawName or ""):match("^%s*(.-)%s*$")
+    if name == "" then return false, "Category name cannot be empty." end
+    if IsBuiltInCategory(name) then return false, "That is already a built-in category." end
+    local lower = string.lower(name)
+    for _, existing in ipairs(DavesBagsDB.customCategories) do
+        if string.lower(existing) == lower then
+            return false, "Category '" .. existing .. "' already exists."
+        end
+    end
+    table.insert(DavesBagsDB.customCategories, name)
+    if RefreshCategoryManager then RefreshCategoryManager() end
+    if UpdateBagGrid and BagFrame:IsShown() then UpdateBagGrid() end
+    return true, name
+end
+
+local function DeleteCustomCategory(catName)
+    EnsureCustomCategoryDB()
+    for i, existing in ipairs(DavesBagsDB.customCategories) do
+        if existing == catName then
+            table.remove(DavesBagsDB.customCategories, i)
+            break
+        end
+    end
+    for itemID, assigned in pairs(DavesBagsDB.itemCategories) do
+        if assigned == catName then
+            DavesBagsDB.itemCategories[itemID] = nil
+        end
+    end
+    if RefreshCategoryManager then RefreshCategoryManager() end
+    if UpdateBagGrid and BagFrame:IsShown() then UpdateBagGrid() end
+end
+
+local function AssignItemToCategory(itemID, catName)
+    if not itemID then return end
+    EnsureCustomCategoryDB()
+    DavesBagsDB.itemCategories[itemID] = catName
+    if RefreshCategoryManager then RefreshCategoryManager() end
+    if UpdateBagGrid and BagFrame:IsShown() then UpdateBagGrid() end
+end
+
+local pendingAssignItemID = nil
+
+StaticPopupDialogs["DAVESBAGS_NEW_CATEGORY"] = {
+    text = "Enter a name for the new custom category:",
+    button1 = OKAY or "Create",
+    button2 = CANCEL or "Cancel",
+    hasEditBox = true,
+    maxLetters = 32,
+    OnShow = function(self)
+        local editBox = self.editBox or _G[self:GetName() .. "EditBox"]
+        if editBox then
+            editBox:SetText("")
+            editBox:SetFocus()
+        end
+    end,
+    OnAccept = function(self)
+        local editBox = self.editBox or _G[self:GetName() .. "EditBox"]
+        local text = editBox and editBox:GetText() or ""
+        local ok, result = AddCustomCategory(text)
+        if ok then
+            if pendingAssignItemID then
+                AssignItemToCategory(pendingAssignItemID, result)
+                DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r Created category |cffffd100" .. result .. "|r and assigned item.")
+            else
+                DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r Created category |cffffd100" .. result .. "|r.")
+            end
+        elseif result then
+            DEFAULT_CHAT_FRAME:AddMessage("|cffff4444[Dave's Bags]|r " .. result)
+        end
+        pendingAssignItemID = nil
+    end,
+    OnCancel = function()
+        pendingAssignItemID = nil
+    end,
+    EditBoxOnEnterPressed = function(self)
+        local parent = self:GetParent()
+        local btn1 = (parent and parent.button1) or (parent and _G[parent:GetName() .. "Button1"])
+        if btn1 and btn1:IsEnabled() then btn1:Click() end
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+-- Compact Ctrl+Right-Click Item Category Assignment Menu
+local itemCatMenu = CreateFrame("Frame", "DavesBagsItemCategoryMenu", UIParent)
+itemCatMenu:SetSize(210, 60)
+itemCatMenu:SetFrameStrata("FULLSCREEN_DIALOG")
+itemCatMenu:SetToplevel(true)
+itemCatMenu:SetFrameLevel(260)
+itemCatMenu:SetClampedToScreen(true)
+itemCatMenu:EnableMouse(true)
+itemCatMenu.solidBg = itemCatMenu:CreateTexture(nil, "BACKGROUND", nil, -8)
+setTextureColor(itemCatMenu.solidBg, 0.98, 0.95, 0.86, 1.0)
+itemCatMenu.solidBg:SetAllPoints(itemCatMenu)
+createBorder(itemCatMenu, WINDOW_BORDER_COLOR, 2)
+itemCatMenu:Hide()
+
+itemCatMenu.headerText = itemCatMenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+itemCatMenu.headerText:SetPoint("TOPLEFT", itemCatMenu, "TOPLEFT", 8, -7)
+itemCatMenu.headerText:SetPoint("TOPRIGHT", itemCatMenu, "TOPRIGHT", -8, -7)
+itemCatMenu.headerText:SetJustifyH("LEFT")
+itemCatMenu.headerText:SetWordWrap(false)
+itemCatMenu.headerText:SetTextColor(0.35, 0.22, 0.06)
+
+local itemCatMenuRows = {}
+
+HideItemCategoryMenu = function()
+    if itemCatMenu then itemCatMenu:Hide() end
+end
+
+local function GetItemCatMenuRow(index)
+    if not itemCatMenuRows[index] then
+        local btn = CreateFrame("Button", nil, itemCatMenu)
+        btn:SetSize(198, 20)
+        btn.highlight = btn:CreateTexture(nil, "HIGHLIGHT")
+        setTextureColor(btn.highlight, 0.85, 0.70, 0.40, 0.4)
+        btn.highlight:SetAllPoints(btn)
+        btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        btn.text:SetPoint("LEFT", btn, "LEFT", 6, 0)
+        btn.text:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+        btn.text:SetJustifyH("LEFT")
+        btn.text:SetWordWrap(false)
+        btn.text:SetTextColor(0.12, 0.09, 0.05)
+        itemCatMenuRows[index] = btn
+    end
+    return itemCatMenuRows[index]
+end
+
+ShowItemCategoryMenu = function(anchor, itemID, itemLink)
+    EnsureCustomCategoryDB()
+    bagActionsMenu:Hide()
+
+    local getItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local itemName = (getItemInfo and getItemInfo(itemLink or itemID)) or ("Item #" .. tostring(itemID))
+    itemCatMenu.headerText:SetText("Assign: " .. itemName)
+
+    local currentCat = DavesBagsDB.itemCategories[itemID]
+    local rowIndex = 0
+    local y = -24
+
+    local function AddRow(label, onClick)
+        rowIndex = rowIndex + 1
+        local btn = GetItemCatMenuRow(rowIndex)
+        btn:ClearAllPoints()
+        btn:SetPoint("TOPLEFT", itemCatMenu, "TOPLEFT", 6, y)
+        btn.text:SetText(label)
+        btn:SetScript("OnClick", function()
+            itemCatMenu:Hide()
+            if onClick then onClick() end
+        end)
+        btn:Show()
+        y = y - 21
+    end
+
+    for _, catName in ipairs(DavesBagsDB.customCategories) do
+        local prefix = (currentCat == catName) and "|cff008800[x]|r " or "|cff888888[ ]|r "
+        AddRow(prefix .. catName, function()
+            AssignItemToCategory(itemID, catName)
+        end)
+    end
+
+    AddRow("|cff0055aa+ New Category...|r", function()
+        pendingAssignItemID = itemID
+        StaticPopup_Show("DAVESBAGS_NEW_CATEGORY")
+    end)
+
+    if currentCat then
+        AddRow("|cffaa2222• Reset to Default|r", function()
+            AssignItemToCategory(itemID, nil)
+        end)
+    end
+
+    for i = rowIndex + 1, #itemCatMenuRows do
+        itemCatMenuRows[i]:Hide()
+    end
+
+    itemCatMenu:SetHeight(math.abs(y) + 6)
+    itemCatMenu:ClearAllPoints()
+    itemCatMenu:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, 0)
+    itemCatMenu:Show()
+    itemCatMenu:Raise()
+end
+
+-- Custom Categories Manager Window
+local catManagerFrame = nil
+local catManagerRows = {}
+
+RefreshCategoryManager = function()
+    if not catManagerFrame or not catManagerFrame:IsShown() then return end
+    EnsureCustomCategoryDB()
+
+    local counts = {}
+    for _, assigned in pairs(DavesBagsDB.itemCategories) do
+        counts[assigned] = (counts[assigned] or 0) + 1
+    end
+
+    local cats = DavesBagsDB.customCategories
+    local y = -4
+    for i, catName in ipairs(cats) do
+        local row = catManagerRows[i]
+        if not row then
+            row = CreateFrame("Frame", nil, catManagerFrame.listContent)
+            row:SetSize(236, 24)
+            row.bg = row:CreateTexture(nil, "BACKGROUND")
+            setTextureColor(row.bg, 1, 1, 1, 0.05)
+            row.bg:SetAllPoints(row)
+
+            row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            row.label:SetPoint("LEFT", row, "LEFT", 6, 0)
+            row.label:SetPoint("RIGHT", row, "RIGHT", -32, 0)
+            row.label:SetJustifyH("LEFT")
+            row.label:SetWordWrap(false)
+
+            row.delBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+            row.delBtn:SetSize(24, 20)
+            row.delBtn:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+            row.delBtn:SetText("X")
+            catManagerRows[i] = row
+        end
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", catManagerFrame.listContent, "TOPLEFT", 0, y)
+        local n = counts[catName] or 0
+        row.label:SetText(string.format("|cffffd100%s|r |cffaaaaaa(%d %s)|r", catName, n, n == 1 and "item" or "items"))
+        row.delBtn:SetScript("OnClick", function()
+            DeleteCustomCategory(catName)
+        end)
+        row:Show()
+        y = y - 27
+    end
+
+    for i = #cats + 1, #catManagerRows do
+        catManagerRows[i]:Hide()
+    end
+
+    if #cats == 0 then
+        catManagerFrame.emptyText:Show()
+    else
+        catManagerFrame.emptyText:Hide()
+    end
+    catManagerFrame.listContent:SetHeight(math.max(1, math.abs(y) + 4))
+end
+
+ToggleCategoryManager = function()
+    EnsureCustomCategoryDB()
+    if not catManagerFrame then
+        local f = CreateFrame("Frame", "DavesBagsCategoryManager", UIParent)
+        f:SetSize(280, 300)
+        f:SetPoint("CENTER", UIParent, "CENTER", 140, 20)
+        f:SetFrameStrata("DIALOG")
+        f:SetToplevel(true)
+        f:SetMovable(true)
+        f:EnableMouse(true)
+        f:SetClampedToScreen(true)
+        applyWindowBackground(f)
+        createBorder(f, WINDOW_BORDER_COLOR, 3)
+        registerEscapeFrame("DavesBagsCategoryManager")
+
+        local h = CreateFrame("Frame", nil, f)
+        h:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -4)
+        h:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+        h:SetHeight(30)
+        applyWindowBackground(h)
+        createBorder(h, WINDOW_BORDER_COLOR, 2)
+        h:EnableMouse(true)
+        h:RegisterForDrag("LeftButton")
+        h:SetScript("OnDragStart", function() f:Raise(); f:StartMoving() end)
+        h:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
+
+        local hTitle = h:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        hTitle:SetPoint("LEFT", h, "LEFT", 10, 0)
+        hTitle:SetText("Custom Categories")
+        hTitle:SetTextColor(GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
+
+        local hClose = CreateFrame("Button", nil, h, "UIPanelCloseButton")
+        hClose:SetPoint("RIGHT", h, "RIGHT", -2, 0)
+        hClose:SetScript("OnClick", function() f:Hide() end)
+
+        local inputBox = CreateFrame("EditBox", "DavesBagsCategoryInput", f, "InputBoxTemplate")
+        inputBox:SetSize(176, 22)
+        inputBox:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -44)
+        inputBox:SetAutoFocus(false)
+        inputBox:SetMaxLetters(32)
+
+        local addBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        addBtn:SetSize(64, 22)
+        addBtn:SetPoint("LEFT", inputBox, "RIGHT", 8, 0)
+        addBtn:SetText("Add")
+
+        local function SubmitNewCat()
+            local ok, result = AddCustomCategory(inputBox:GetText())
+            if ok then
+                inputBox:SetText("")
+                inputBox:ClearFocus()
+            elseif result then
+                DEFAULT_CHAT_FRAME:AddMessage("|cffff4444[Dave's Bags]|r " .. result)
+            end
+        end
+        addBtn:SetScript("OnClick", SubmitNewCat)
+        inputBox:SetScript("OnEnterPressed", SubmitNewCat)
+        inputBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+
+        local scroll = CreateFrame("ScrollFrame", nil, f)
+        scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -76)
+        scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 34)
+        scroll:EnableMouseWheel(true)
+
+        local content = CreateFrame("Frame", nil, scroll)
+        content:SetSize(240, 1)
+        scroll:SetScrollChild(content)
+        scroll:SetScript("OnMouseWheel", function(self, delta)
+            local maxY = math.max(0, content:GetHeight() - self:GetHeight())
+            local nextY = math.max(0, math.min(maxY, self:GetVerticalScroll() - delta * 26))
+            self:SetVerticalScroll(nextY)
+        end)
+        f.listContent = content
+
+        local emptyText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        emptyText:SetPoint("CENTER", scroll, "CENTER", 0, 10)
+        emptyText:SetTextColor(0.7, 0.7, 0.7)
+        emptyText:SetText("No custom categories yet.\nType a name above and click Add.")
+        f.emptyText = emptyText
+
+        local tip = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        tip:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 10)
+        tip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 10)
+        tip:SetTextColor(MUTED_GOLD_COLOR[1], MUTED_GOLD_COLOR[2], MUTED_GOLD_COLOR[3])
+        tip:SetText("Tip: Ctrl+Right-Click any item to assign it.")
+
+        catManagerFrame = f
+        f:Hide()
+    end
+
+    if catManagerFrame:IsShown() then
+        catManagerFrame:Hide()
+    else
+        catManagerFrame:Show()
+        catManagerFrame:Raise()
+        RefreshCategoryManager()
+    end
+end
 
 local function CategorizeItem(info)
     -- Keep all Quiver / Ammo Pouch slots (filled AND empty) in their own dedicated section
@@ -1109,6 +1599,14 @@ local function CategorizeItem(info)
     end
     if not info.itemID and not info.link then
         return "Empty Slots"
+    end
+
+    -- Check user-assigned Custom Category first
+    if info.itemID and DavesBagsDB and DavesBagsDB.itemCategories then
+        local customCat = DavesBagsDB.itemCategories[info.itemID]
+        if customCat then
+            return customCat
+        end
     end
 
     local itemIdentifier = info.itemID or info.link
@@ -1168,7 +1666,7 @@ local function CategorizeItem(info)
             return "Trade Goods"
         -- Class 6 = Projectile (Arrows / Bullets in regular bags)
         elseif itemClassID == 6 then
-            return "Ammo / Quiver"
+            return "Ammo (Normal Bags)"
         -- Class 12 = Quest items
         elseif itemClassID == 12 then
             return "Quest"
@@ -1184,7 +1682,7 @@ local function CategorizeItem(info)
         elseif itemType == "Tradeskill" or itemType == "Trade Goods" or itemType == "Recipe" or itemType == "Gem" or itemType == "Item Enhancement" or itemType == "Profession" or itemType == "Reagent" then
             return "Trade Goods"
         elseif itemType == "Projectile" then
-            return "Ammo / Quiver"
+            return "Ammo (Normal Bags)"
         elseif itemType == "Quest" then
             return "Quest"
         end
@@ -1364,8 +1862,9 @@ function UpdateBagGrid()
             btn:Show()
         end
     else
+        local activeOrder = GetEffectiveCategoryOrder()
         local groups = {}
-        for _, cat in ipairs(CATEGORY_ORDER) do groups[cat] = {} end
+        for _, cat in ipairs(activeOrder) do groups[cat] = {} end
 
         for _, item in ipairs(rawSlots) do
             local cat = CategorizeItem(item) or "Miscellaneous"
@@ -1395,7 +1894,7 @@ function UpdateBagGrid()
         local colY = { 2, 2 }
         local headerIdx = 1
 
-        for _, catName in ipairs(CATEGORY_ORDER) do
+        for _, catName in ipairs(activeOrder) do
             local itemsInCat = groups[catName]
             if #itemsInCat > 0 then
                 local colIdx = (colY[1] <= colY[2]) and 1 or 2
@@ -1541,6 +2040,9 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
                     DavesBagsDB.pos.x or 0,
                     DavesBagsDB.pos.y or 0
                 )
+            end
+            if ApplyBagBackgroundOpacity then
+                ApplyBagBackgroundOpacity(DavesBagsDB.bgOpacity ~= nil and DavesBagsDB.bgOpacity or 1.0)
             end
         end
     end
