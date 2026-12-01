@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dave's AddOns — Lightweight WoW Classic &amp; Forever AddOns</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
+
 <body>
   <div class="page-wrap">
 
@@ -14,7 +16,8 @@
       <div class="banner-top">
         <div>
           <h1 class="site-title">Dave's <span>AddOns</span></h1>
-          <p class="site-tagline">Lightweight, no-bloat World of Warcraft addons — built for players, zero external libraries required.</p>
+          <p class="site-tagline">Lightweight, no-bloat World of Warcraft addons — built for players, zero external
+            libraries required.</p>
           <div class="client-badges">
             <span class="client-tag">WoW Forever (16001)</span>
             <span class="client-tag">Classic Era</span>
@@ -37,7 +40,8 @@
         <a href="#donate">Support / Donate</a>
       </div>
       <div>
-        <a id="githubNavLink" href="#" target="_blank" rel="noopener noreferrer" class="wow-btn wow-btn-secondary">GitHub</a>
+        <a id="githubNavLink" href="#" target="_blank" rel="noopener noreferrer"
+          class="wow-btn wow-btn-secondary">GitHub</a>
       </div>
     </nav>
 
@@ -52,7 +56,8 @@
           <div class="wow-box-header">Support the Project</div>
           <div class="box-body">
             <p>All of my addons are free and open-source — no paywalls, no nag popups.</p>
-            <p>If they save you time in Azeroth and you want to throw a few bucks my way for coffee or snacks, I really appreciate it.</p>
+            <p>If they save you time in Azeroth and you want to throw a few bucks my way for coffee or snacks, I really
+              appreciate it.</p>
             <a id="sideDonateBtn" href="#" target="_blank" rel="noopener noreferrer" class="wow-btn">Tip via PayPal</a>
             <p class="small-note">Every addon works 100% standalone. Mix and match whichever ones you like.</p>
           </div>
@@ -70,7 +75,8 @@
           <div class="box-body">
             <ol class="install-steps">
               <li>Install via the <strong>CurseForge App</strong> (easiest) or download the zip manually.</li>
-              <li>If installing manually, extract the addon folder into:<br /><code>World of Warcraft\_forever_\Interface\AddOns\</code></li>
+              <li>If installing manually, extract the addon folder
+                into:<br /><code>World of Warcraft\_forever_\Interface\AddOns\</code></li>
               <li>Make sure the folder contains the <code>.toc</code> file directly inside it (not nested twice).</li>
               <li>Restart WoW or relog from Character Select.</li>
             </ol>
@@ -93,7 +99,8 @@
     </div>
 
     <footer class="site-footer">
-      Dave's AddOns &bull; MIT Licensed &bull; World of Warcraft is a trademark of Blizzard Entertainment, Inc. This is an independent community site.
+      Dave's AddOns &bull; MIT Licensed &bull; World of Warcraft is a trademark of Blizzard Entertainment, Inc. This is
+      an independent community site.
     </footer>
 
   </div>
@@ -179,13 +186,13 @@
           card.innerHTML =
             '<div class="addon-icon-slot">' + iconHtml + '</div>' +
             '<div>' +
-              '<div class="addon-head">' +
-                '<span class="addon-name q-' + (a.quality || "rare") + '">' + a.name + '</span>' +
-                '<span class="addon-meta">v' + a.version + ' &bull; ' + a.category + ' &bull; <code>' + a.slash + '</code></span>' +
-              '</div>' +
-              '<p class="addon-summary">' + a.summary + '</p>' +
-              '<ul class="addon-bullets">' + bulletsHtml + '</ul>' +
-              '<div class="addon-actions">' + cfBtnHtml + '</div>' +
+            '<div class="addon-head">' +
+            '<span class="addon-name q-' + (a.quality || "rare") + '">' + a.name + '</span>' +
+            '<span class="addon-meta">v' + a.version + ' &bull; ' + a.category + ' &bull; <code>' + a.slash + '</code></span>' +
+            '</div>' +
+            '<p class="addon-summary">' + a.summary + '</p>' +
+            '<ul class="addon-bullets">' + bulletsHtml + '</ul>' +
+            '<div class="addon-actions">' + cfBtnHtml + '</div>' +
             '</div>';
 
           addonList.appendChild(card);
@@ -197,4 +204,5 @@
     })();
   </script>
 </body>
+
 </html>
