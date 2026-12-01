@@ -1,9 +1,9 @@
 # Changelog
 
 ## 1.0.0 (2026-12-01) — Initial Release
-- **Transparent World Map Overlay**: Adjustable Map Opacity (`15%`–`100%`) and optional Fade-While-Moving (`10%`–`80%`) sliders.
-- **Movable & Scalable Windowed Map**: Drag the windowed map anywhere (TOPLEFT-anchored, zero flicker) and scale from `50%` to `120%`.
-- **Click-Through Lock Mode**: Keep the map open while clicking/turning the camera right through it (`/dmap lock` or **`Map v`** menu).
-- **Built-In Dungeon & Raid Maps**: Auto-loads Blizzard's in-client dungeon floor maps inside instances, with a **`Dungeons v`** browser and multi-floor buttons.
-- **Live Coordinates**: Player and cursor `(x, y)` coordinates bar.
-- **Suite Integration**: Seamless compatibility with **Dave's Gather**, **Dave's Quests**, **Dave's Tackle Box**, **Dave's Mobile Frames**, and **Dave's Mobile Menu**.
+- **Diablo-Style Live Map Overlay**: Borderless, 100% click-through live panning map centered on your rotating Player Arrow with real-time explored-area rendering (`MAP_EXPLORATION_UPDATED`).
+- **Movable & Customizable Overlay**: Unlock & drag anywhere (`/dmap move`), adjust Opacity (`10%–85%`), Zoom (`1.0x–3.0x`), Size (`280px–720px`), and toggle **Fade Out in Combat**.
+- **Shift + Hover Pin Tooltips**: Hold Shift over any pin on the Diablo overlay to view Quest Givers, Gather nodes (with mob sources), Fishing spots (with top catches), and class-colored Party/Raid members.
+- **Enhanced Windowed World Map**: Movable, scalable (`50%–120%`), adjustable Opacity + Fade-While-Moving, Click-Through Lock (`/dmap lock`), and bottom-center Player/Cursor coordinates.
+- **Smart Dungeon Maps**: Auto-enables built-in multi-floor dungeon maps on supported clients (Retail/Cata/MoP) and cleanly hides the Dungeons menu on Classic Era / Forever clients without built-in dungeon textures.
+- **Draggable Minimap Button & Suite Integration**: Seamless compatibility with Dave's Quests, Dave's Gather, Dave's Tackle Box, Dave's Mobile Frames, and Dave's Mobile Menu.
