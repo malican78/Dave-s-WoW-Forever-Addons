@@ -1,0 +1,17 @@
+## Interface: 120107, 120105, 120100, 110207, 110205, 110200, 110100, 110007, 110005, 110002, 50504, 40402, 30404, 20506, 16001, 11509, 11506
+## Interface-Mainline: 120107
+## Interface-Classic: 11509
+## Title: |cffffd100Dave's|r |cffffffffMap|r
+## Notes: Transparent, scalable, click-through World Map overlay with Fade-While-Moving, coordinates, and built-in Dungeon Maps.
+## Author: Dave
+## Version: 1.0.0
+## X-License: MIT
+## X-Category: Map & Minimap
+## X-ChangeLog: CHANGELOG.md
+## Category: Dave's AddOns
+## Category-enUS: Dave's AddOns
+## IconTexture: Interface\Icons\INV_Misc_Map_01
+## SavedVariables: DavesMapDB
+## OptionalDeps: DavesQuests, DavesGather, DavesTackleBox, DavesMobileFrames, DavesMobileMenu
+
+DavesMap.lua

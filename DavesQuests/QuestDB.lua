@@ -5399,3 +5399,5 @@ function addon.GetZoneQuests(mapID)
     local sourceLabel = usedQuestie and "QuestieDB + Auto" or "Full Classic DB + Auto"
     return merged, sourceLabel
 end
+
+DavesQuests_GetZoneQuests = addon.GetZoneQuests
