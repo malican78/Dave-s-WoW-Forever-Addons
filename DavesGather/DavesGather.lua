@@ -271,6 +271,7 @@ local PROFESSION_COLORS = {
     ["Fishing"]       = { 0.20, 0.75, 1.00 },  -- Ocean Azure / Blue
     ["Engineering"]   = { 0.95, 0.85, 0.20 },  -- Cog Yellow / Brass
     ["Treasure"]      = { 1.00, 0.85, 0.10 },  -- Radiant Gold
+    ["Tailoring / Cloth"] = { 0.78, 0.45, 1.00 }, -- Tailoring Lavender/Violet
     ["Mob Drop"]      = { 0.95, 0.30, 0.30 },  -- Combat Crimson Red
     ["Armor"]         = { 0.30, 0.55, 0.95 },  -- Steel Blue
     ["Weapon"]        = { 0.90, 0.25, 0.35 },  -- Ruby Red
@@ -1073,9 +1074,14 @@ local function CreateMapPinsDropdown(parent, anchorFrame, anchorPoint, anchorRel
         
         local options = {}
         local foundCategories = {}
+        foundCategories["Tailoring / Cloth"] = true
+        table.insert(options, { id = "Tailoring / Cloth", name = "Tailoring / Cloth" })
         if DavesGatherDB and DavesGatherDB.nodes then
             for mapID, nodes in pairs(DavesGatherDB.nodes) do
                 for _, node in ipairs(nodes) do
+                    if node.name and TRACKED_CLOTH[node.name] and node.profession ~= "Tailoring / Cloth" then
+                        node.profession = "Tailoring / Cloth"
+                    end
                     local prof = node.profession or "Gather"
                     if not foundCategories[prof] then
                         foundCategories[prof] = true
@@ -1264,7 +1270,7 @@ end
 -- =========================================================
 -- Gathering & Node Recording Logic
 -- =========================================================
-local function RecordGatheredNode(targetName, targetIcon, category)
+local function RecordGatheredNode(targetName, targetIcon, category, sourceMob)
     local mapID = C_Map.GetBestMapForUnit("player")
     if not mapID then return end
 
@@ -1300,7 +1306,15 @@ local function RecordGatheredNode(targetName, targetIcon, category)
         if (not existing.subZone or existing.subZone == "") and subZone then
             existing.subZone = subZone
         end
+        if sourceMob and sourceMob ~= "" then
+            existing.mobs = existing.mobs or {}
+            existing.mobs[sourceMob] = (existing.mobs[sourceMob] or 0) + 1
+        end
     else
+        local mobsTbl = nil
+        if sourceMob and sourceMob ~= "" then
+            mobsTbl = { [sourceMob] = 1 }
+        end
         table.insert(zoneNodes, {
             name = targetName,
             icon = targetIcon or 134400,
@@ -1310,7 +1324,8 @@ local function RecordGatheredNode(targetName, targetIcon, category)
             profession = category or GATHER_SPELLS[lastGatherSpell] or "Gather",
             count = 1,
             firstSeen = date("%m/%d/%y"),
-            lastSeenTime = time()
+            lastSeenTime = time(),
+            mobs = mobsTbl
         })
     end
 
@@ -1481,10 +1496,15 @@ local function BuildGatherWindow()
 
                     local zItem = byZone[zoneName].items[name]
                     if not zItem then
-                        zItem = { name = name, icon = icon, prof = prof, count = 0, subZone = subZone }
+                        zItem = { name = name, icon = icon, prof = prof, count = 0, subZone = subZone, mobs = {} }
                         byZone[zoneName].items[name] = zItem
                     end
                     zItem.count = zItem.count + cnt
+                    if type(n.mobs) == "table" then
+                        for mName, mCnt in pairs(n.mobs) do
+                            zItem.mobs[mName] = (zItem.mobs[mName] or 0) + (mCnt or 1)
+                        end
+                    end
 
                     local rData = byResource[name]
                     if not rData then
@@ -1496,10 +1516,15 @@ local function BuildGatherWindow()
                     local locKey = (subZone ~= zoneName) and (zoneName .. " - " .. subZone) or zoneName
                     local locEntry = rData.locs[locKey]
                     if not locEntry then
-                        locEntry = { label = locKey, count = 0, x = n.x or 0, y = n.y or 0 }
+                        locEntry = { label = locKey, count = 0, x = n.x or 0, y = n.y or 0, mobs = {} }
                         rData.locs[locKey] = locEntry
                     end
                     locEntry.count = locEntry.count + cnt
+                    if type(n.mobs) == "table" then
+                        for mName, mCnt in pairs(n.mobs) do
+                            locEntry.mobs[mName] = (locEntry.mobs[mName] or 0) + (mCnt or 1)
+                        end
+                    end
                 end
             end
         end
@@ -1573,6 +1598,7 @@ local function BuildGatherWindow()
                     sub = it.prof,
                     right = string.format("|cff55ee88x%d|r", it.count),
                     itemName = it.name,
+                    mobs = it.mobs,
                     sortVal = it.count,
                 })
             end
@@ -1586,6 +1612,7 @@ local function BuildGatherWindow()
                     sub = string.format("%.1f, %.1f", (loc.x or 0) * 100, (loc.y or 0) * 100),
                     right = string.format("|cff55ee88x%d|r", loc.count),
                     itemName = rData.key,
+                    mobs = loc.mobs,
                     sortVal = loc.count,
                 })
             end
@@ -1631,6 +1658,7 @@ local function BuildGatherWindow()
             end
 
             row.itemName = d.itemName
+            row.mobs = d.mobs
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", rightContent, "TOPLEFT", 0, -((i - 1) * 30))
             row.icon:SetTexture(d.icon or 134400)
@@ -1647,8 +1675,27 @@ local function BuildGatherWindow()
                     GameTooltip:SetHyperlink(link)
                 else
                     GameTooltip:AddLine(self.itemName, 1, 1, 1)
-                    GameTooltip:Show()
                 end
+
+                if type(self.mobs) == "table" and next(self.mobs) then
+                    local mobList = {}
+                    for mName, mCnt in pairs(self.mobs) do
+                        table.insert(mobList, { name = mName, count = mCnt })
+                    end
+                    table.sort(mobList, function(a, b) return a.count > b.count end)
+                    GameTooltip:AddLine(" ")
+                    GameTooltip:AddLine("Dropped / Skinned From:", 1, 0.82, 0.30)
+                    local maxShow = math.min(8, #mobList)
+                    for idx = 1, maxShow do
+                        local m = mobList[idx]
+                        GameTooltip:AddLine(string.format("  %s |cff55ee88(x%d)|r", m.name, m.count), 0.95, 0.95, 0.95)
+                    end
+                    if #mobList > maxShow then
+                        GameTooltip:AddLine(string.format("  ...and %d more", #mobList - maxShow), 0.65, 0.65, 0.65)
+                    end
+                end
+
+                GameTooltip:Show()
             end)
             row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
@@ -1734,6 +1781,12 @@ eventFrame:SetScript("OnEvent", function(self, event, unit, ...)
         end
 
     elseif event == "LOOT_OPENED" then
+        local isFish = (lastGatherSpell == "Fishing") or (IsFishingLoot and IsFishingLoot())
+        local sourceMob = nil
+        if not isFish and UnitExists("target") and UnitIsDead("target") and not UnitIsPlayer("target") then
+            sourceMob = UnitName("target")
+        end
+
         local numItems = GetNumLootItems()
         for i = 1, numItems do
             local icon, name = GetLootSlotInfo(i)
@@ -1753,13 +1806,13 @@ eventFrame:SetScript("OnEvent", function(self, event, unit, ...)
                 elseif itemSubType == "Herb" then category = "Herbalism"
                 elseif itemSubType == "Metal & Stone" then category = "Mining"
                 elseif itemSubType == "Leather" then category = "Skinning"
-                elseif itemSubType == "Cloth" then category = "Mob Drop"
+                elseif TRACKED_CLOTH[name] or itemSubType == "Cloth" then category = "Tailoring / Cloth"
                 -- For everything else (weapons, armor, food, quest items, etc)
                 elseif itemType then 
                     category = itemType
                 end
                 
-                RecordGatheredNode(name, icon, category)
+                RecordGatheredNode(name, icon, category, sourceMob)
             end
         end
         

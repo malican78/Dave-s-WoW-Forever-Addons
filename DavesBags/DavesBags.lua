@@ -28,6 +28,9 @@ local UpdateBagSlotsDrawer
 local ToggleCategoryManager
 local ShowItemCategoryMenu
 local HideItemCategoryMenu
+local ToggleFarmingGoalsWindow
+local UpdateFarmingGoals
+local PromptSetFarmingGoal
 
 -- Database Initialization
 DavesBagsDB = DavesBagsDB or {}
@@ -447,7 +450,7 @@ end)
 
 -- Actions Dropdown Menu Frame
 local bagActionsMenu = CreateFrame("Frame", nil, BagFrame)
-bagActionsMenu:SetSize(200, 192)
+bagActionsMenu:SetSize(200, 214)
 bagActionsMenu:SetPoint("TOPRIGHT", menuBtn, "BOTTOMRIGHT", 0, 0)
 bagActionsMenu:SetFrameStrata("FULLSCREEN_DIALOG")
 bagActionsMenu:SetToplevel(true)
@@ -534,8 +537,13 @@ local manageCategoriesBtn = CreateBagMenuItem(bagActionsMenu, -115, function()
     if ToggleCategoryManager then ToggleCategoryManager() end
 end)
 
+local farmingGoalsBtn = CreateBagMenuItem(bagActionsMenu, -137, function()
+    bagActionsMenu:Hide()
+    if ToggleFarmingGoalsWindow then ToggleFarmingGoalsWindow() end
+end)
+
 local bagOpacityLabel = bagActionsMenu:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-bagOpacityLabel:SetPoint("TOP", bagActionsMenu, "TOP", 0, -140)
+bagOpacityLabel:SetPoint("TOP", bagActionsMenu, "TOP", 0, -162)
 bagOpacityLabel:SetTextColor(0.12, 0.09, 0.05)
 bagOpacityLabel:SetText("Background Opacity: 100%")
 
@@ -554,7 +562,7 @@ if not okOpacitySlider or not bagOpacitySlider then
         })
     end
 end
-bagOpacitySlider:SetPoint("TOP", bagActionsMenu, "TOP", 0, -158)
+bagOpacitySlider:SetPoint("TOP", bagActionsMenu, "TOP", 0, -180)
 bagOpacitySlider:SetWidth(168)
 bagOpacitySlider:SetMinMaxValues(0, 1)
 bagOpacitySlider:SetValueStep(0.05)
@@ -602,6 +610,7 @@ function UpdateBagActionsMenu()
     local widgetShown = DavesBagsDB and DavesBagsDB.widget and DavesBagsDB.widget.show ~= false
     widgetToggleBtn.text:SetText(widgetShown and "• Hide HUD Bar" or "• Show HUD Bar")
     manageCategoriesBtn.text:SetText("• Manage Categories...")
+    farmingGoalsBtn.text:SetText("• Farming Goals")
 
     local alpha = (DavesBagsDB and DavesBagsDB.bgOpacity ~= nil) and DavesBagsDB.bgOpacity or 1.0
     bagOpacitySlider:SetValue(alpha)
@@ -1112,20 +1121,21 @@ local function CreateBagButton(index)
     end
 
     btn:HookScript("PreClick", function(self, button)
-        if button == "RightButton" and IsControlKeyDown() then
+        if button == "RightButton" and (IsAltKeyDown() or IsControlKeyDown()) then
             local bagID = self:GetBagID()
             local slotID = self:GetID()
             local itemID = self._cachedInfo and self._cachedInfo.itemID
             local link = self._cachedLink
+            local info = self._cachedInfo
             if not itemID and bagID and slotID and slotID > 0 then
-                local info = C_Container.GetContainerItemInfo(bagID, slotID)
+                info = C_Container.GetContainerItemInfo(bagID, slotID)
                 if info then
                     itemID = info.itemID
                     link = link or info.hyperlink or (C_Container.GetContainerItemLink and C_Container.GetContainerItemLink(bagID, slotID))
                 end
             end
             if itemID and ShowItemCategoryMenu then
-                ShowItemCategoryMenu(self, itemID, link)
+                ShowItemCategoryMenu(self, itemID, link, info)
                 if not (InCombatLockdown and InCombatLockdown()) then
                     self._prevSlotID = slotID
                     self:SetID(0)
@@ -1135,28 +1145,11 @@ local function CreateBagButton(index)
         end
 
         if isShowingBank and not (BankFrame and BankFrame:IsShown()) then
-            if button == "RightButton" and IsAltKeyDown() and self._cachedLink then
-                ExportItemToDavesNotes(self._cachedLink, self._cachedInfo)
-            end
             if not (InCombatLockdown and InCombatLockdown()) then
                 self._prevSlotID = self:GetID()
                 self:SetID(0)
             end
             return
-        end
-
-        if button == "RightButton" and IsAltKeyDown() then
-            local bagID = self:GetBagID()
-            local slotID = self:GetID()
-            if bagID and slotID then
-                local link = C_Container.GetContainerItemLink(bagID, slotID)
-                local info = C_Container.GetContainerItemInfo(bagID, slotID)
-                local success = ExportItemToDavesNotes(link, info)
-                if success and not (InCombatLockdown and InCombatLockdown()) then
-                    self._prevSlotID = slotID
-                    self:SetID(0)
-                end
-            end
         end
     end)
 
@@ -1372,13 +1365,13 @@ local function GetItemCatMenuRow(index)
     return itemCatMenuRows[index]
 end
 
-ShowItemCategoryMenu = function(anchor, itemID, itemLink)
+ShowItemCategoryMenu = function(anchor, itemID, itemLink, itemInfo)
     EnsureCustomCategoryDB()
     bagActionsMenu:Hide()
 
     local getItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     local itemName = (getItemInfo and getItemInfo(itemLink or itemID)) or ("Item #" .. tostring(itemID))
-    itemCatMenu.headerText:SetText("Assign: " .. itemName)
+    itemCatMenu.headerText:SetText(itemName)
 
     local currentCat = DavesBagsDB.itemCategories[itemID]
     local rowIndex = 0
@@ -1411,8 +1404,50 @@ ShowItemCategoryMenu = function(anchor, itemID, itemLink)
     end)
 
     if currentCat then
-        AddRow("|cffaa2222• Reset to Default|r", function()
+        AddRow("|cffaa2222• Reset Category to Default|r", function()
             AssignItemToCategory(itemID, nil)
+        end)
+    end
+
+    AddRow("|cff007744• Set Farming Goal...|r", function()
+        if PromptSetFarmingGoal then
+            PromptSetFarmingGoal(itemID, itemLink)
+        end
+    end)
+
+    -- Pin / Unpin from HUD Bar
+    local isPinned = false
+    if DavesBagsDB and DavesBagsDB.widget and DavesBagsDB.widget.pinned then
+        for _, pid in ipairs(DavesBagsDB.widget.pinned) do
+            if pid == itemID then isPinned = true; break end
+        end
+    end
+    if isPinned then
+        AddRow("|cff886600• Unpin from HUD Bar|r", function()
+            if DavesBagsDB and DavesBagsDB.widget and DavesBagsDB.widget.pinned then
+                for i, pid in ipairs(DavesBagsDB.widget.pinned) do
+                    if pid == itemID then
+                        table.remove(DavesBagsDB.widget.pinned, i)
+                        break
+                    end
+                end
+                if UpdateBagWidget then UpdateBagWidget() end
+            end
+        end)
+    else
+        AddRow("|cff555500• Pin to HUD Bar|r", function()
+            DavesBagsDB = DavesBagsDB or {}
+            DavesBagsDB.widget = DavesBagsDB.widget or {}
+            DavesBagsDB.widget.pinned = DavesBagsDB.widget.pinned or {}
+            table.insert(DavesBagsDB.widget.pinned, itemID)
+            if UpdateBagWidget then UpdateBagWidget() end
+        end)
+    end
+
+    -- Send to Dave's Notes (if installed)
+    if type(DavesNotes_AddItemInfo) == "function" and itemLink then
+        AddRow("|cff663399• Send to Dave's Notes|r", function()
+            ExportItemToDavesNotes(itemLink, itemInfo or { stackCount = 1 })
         end)
     end
 
@@ -1570,7 +1605,7 @@ ToggleCategoryManager = function()
         tip:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 10)
         tip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 10)
         tip:SetTextColor(MUTED_GOLD_COLOR[1], MUTED_GOLD_COLOR[2], MUTED_GOLD_COLOR[3])
-        tip:SetText("Tip: Ctrl+Right-Click any item to assign it.")
+        tip:SetText("Tip: Alt+Right-Click any item to assign it.")
 
         catManagerFrame = f
         f:Hide()
@@ -2054,6 +2089,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
         UpdateMoneyDisplay()
         UpdateBagActionsMenu()
         if UpdateBagWidget then UpdateBagWidget() end
+        if UpdateFarmingGoals then UpdateFarmingGoals(true) end
 
     elseif event == "PLAYER_MONEY" then
         UpdateMoneyDisplay()
@@ -2069,6 +2105,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
             UpdateBagGrid()
         end
         UpdateBagActionsMenu()
+        if UpdateFarmingGoals then UpdateFarmingGoals(false) end
 
     elseif event == "PLAYERBANKSLOTS_CHANGED" then
         if isBankOpen then
@@ -2076,6 +2113,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
             if isShowingBank and BagFrame:IsShown() then
                 UpdateBagGrid()
             end
+            if UpdateFarmingGoals then UpdateFarmingGoals(false) end
         end
 
     elseif event == "BANKFRAME_CLOSED" then
@@ -2099,6 +2137,7 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
         end
         if UpdateBagSlotsDrawer then UpdateBagSlotsDrawer() end
         if UpdateBagWidget then UpdateBagWidget() end
+        if UpdateFarmingGoals then UpdateFarmingGoals(false) end
 
     elseif event == "MERCHANT_SHOW" then
         if not BagFrame:IsShown() then
@@ -2209,6 +2248,8 @@ local function HandleSlashCommands(msg)
         DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r Reset to Category View.")
     elseif msg == "widget" then
         if ToggleBagWidget then ToggleBagWidget() end
+    elseif msg == "goals" or msg == "goal" or msg == "farm" then
+        if ToggleFarmingGoalsWindow then ToggleFarmingGoalsWindow() end
     elseif msg == "widget reset" then
         DavesBagsDB.widget = DavesBagsDB.widget or {}
         DavesBagsDB.widget.show = true
@@ -2791,9 +2832,10 @@ UpdateBagWidget = function()
         label = "Bag Space",
     })
 
-    -- 2. Ammo (Auto-shown for Hunters or anyone carrying arrows/bullets)
+    -- 2. Ammo (Only for classes that can use bows/guns: Hunter always; Warrior/Rogue when carrying ammo)
     local _, playerClass = UnitClass("player")
-    if metrics.ammoCount > 0 or playerClass == "HUNTER" then
+    local usesAmmo = (playerClass == "HUNTER") or ((playerClass == "WARRIOR" or playerClass == "ROGUE") and metrics.ammoCount > 0)
+    if usesAmmo then
         local ammoColor = "|cffffffff"
         if metrics.ammoCount < 50 then
             ammoColor = "|cffff4444"
@@ -2900,3 +2942,423 @@ WidgetFrame:SetScript("OnMouseUp", function(self, button)
         ToggleUnifiedBag()
     end
 end)
+
+-- =========================================================
+-- Dedicated Farming Goals Window (Bags + Cached Bank + Alerts)
+-- =========================================================
+local function EnsureFarmingGoalsDB()
+    DavesBagsDB = DavesBagsDB or {}
+    DavesBagsDB.farmingGoals = DavesBagsDB.farmingGoals or {}
+    if DavesBagsDB.showGoalsWindow == nil then DavesBagsDB.showGoalsWindow = false end
+    DavesBagsDB.goalsPos = DavesBagsDB.goalsPos or { point = "CENTER", relPoint = "CENTER", x = 260, y = 40 }
+end
+
+local function GetBagAndBankItemCount(itemID)
+    if not itemID then return 0, 0, 0 end
+    local bagCount = SafeGetItemCount(itemID)
+    local bankCount = 0
+    local charBank = GetCharacterBankData()
+    if charBank and charBank.cache then
+        for _, slot in ipairs(charBank.cache) do
+            if slot.hasItem and slot.itemID == itemID then
+                bankCount = bankCount + (slot.stackCount or 1)
+            end
+        end
+    end
+    return (bagCount + bankCount), bagCount, bankCount
+end
+
+-- Goal-Reached On-Screen Toast Banner
+local goalToastFrame = CreateFrame("Frame", "DavesBagsGoalToast", UIParent)
+goalToastFrame:SetSize(340, 48)
+goalToastFrame:SetPoint("TOP", UIParent, "TOP", 0, -150)
+goalToastFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+goalToastFrame:EnableMouse(false)
+applyWindowBackground(goalToastFrame)
+createBorder(goalToastFrame, { 0.25, 0.90, 0.40 }, 2)
+goalToastFrame:Hide()
+
+goalToastFrame.icon = goalToastFrame:CreateTexture(nil, "ARTWORK")
+goalToastFrame.icon:SetSize(32, 32)
+goalToastFrame.icon:SetPoint("LEFT", goalToastFrame, "LEFT", 10, 0)
+
+goalToastFrame.title = goalToastFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+goalToastFrame.title:SetPoint("TOPLEFT", goalToastFrame.icon, "TOPRIGHT", 10, -1)
+goalToastFrame.title:SetTextColor(0.30, 1.0, 0.45)
+
+goalToastFrame.sub = goalToastFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+goalToastFrame.sub:SetPoint("BOTTOMLEFT", goalToastFrame.icon, "BOTTOMRIGHT", 10, 2)
+
+local goalToastTimer = nil
+
+local function ShowGoalReachedAlert(itemID, itemName, total, goal)
+    if PlaySound then
+        local soundID = (SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE) or 878
+        pcall(PlaySound, soundID, "Master")
+    end
+
+    goalToastFrame.icon:SetTexture(SafeGetItemIcon(itemID))
+    goalToastFrame.title:SetText("Farming Goal Reached!")
+    goalToastFrame.sub:SetText(string.format("%s  (|cff55ff55%d / %d|r)", itemName, total, goal))
+    local w = math.max(260, math.max(goalToastFrame.title:GetStringWidth() or 180, goalToastFrame.sub:GetStringWidth() or 180) + 64)
+    goalToastFrame:SetWidth(w)
+    goalToastFrame:SetAlpha(1)
+    goalToastFrame:Show()
+    goalToastFrame:Raise()
+
+    if goalToastTimer then goalToastTimer:Cancel() end
+    goalToastTimer = C_Timer.NewTimer(4.0, function()
+        goalToastTimer = nil
+        goalToastFrame:Hide()
+    end)
+
+    DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff55ff55[Dave's Bags]|r Farming Goal Reached: |cffffd100%s|r (%d / %d)!", itemName, total, goal))
+end
+
+local function SetOrUpdateFarmingGoal(itemID, targetAmount)
+    if not itemID or not targetAmount or targetAmount <= 0 then return end
+    EnsureFarmingGoalsDB()
+    targetAmount = math.floor(targetAmount)
+
+    local total = GetBagAndBankItemCount(itemID)
+    local found = nil
+    for _, entry in ipairs(DavesBagsDB.farmingGoals) do
+        if entry.itemID == itemID then
+            entry.goal = targetAmount
+            entry.completed = (total >= targetAmount)
+            found = entry
+            break
+        end
+    end
+    if not found then
+        table.insert(DavesBagsDB.farmingGoals, {
+            itemID = itemID,
+            goal = targetAmount,
+            completed = (total >= targetAmount),
+        })
+    end
+
+    DavesBagsDB.showGoalsWindow = true
+    local itemName = SafeGetItemInfo(itemID) or ("Item #" .. itemID)
+    DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00ccff[Dave's Bags]|r Farming goal set: |cffffd100%s|r (%d / %d).", itemName, total, targetAmount))
+    if UpdateFarmingGoals then UpdateFarmingGoals(true) end
+end
+
+local function RemoveFarmingGoal(itemID)
+    EnsureFarmingGoalsDB()
+    for i, entry in ipairs(DavesBagsDB.farmingGoals) do
+        if entry.itemID == itemID then
+            table.remove(DavesBagsDB.farmingGoals, i)
+            break
+        end
+    end
+    if UpdateFarmingGoals then UpdateFarmingGoals(true) end
+end
+
+local pendingGoalItemID = nil
+
+StaticPopupDialogs["DAVESBAGS_SET_FARM_GOAL"] = {
+    text = "Set farming goal quantity for:\n|cffffd100%s|r",
+    button1 = OKAY or "Set Goal",
+    button2 = CANCEL or "Cancel",
+    hasEditBox = true,
+    maxLetters = 6,
+    OnShow = function(self)
+        local editBox = self.editBox or _G[self:GetName() .. "EditBox"]
+        if editBox then
+            local existing = ""
+            if pendingGoalItemID and DavesBagsDB and DavesBagsDB.farmingGoals then
+                for _, e in ipairs(DavesBagsDB.farmingGoals) do
+                    if e.itemID == pendingGoalItemID then
+                        existing = tostring(e.goal or "")
+                        break
+                    end
+                end
+            end
+            editBox:SetText(existing ~= "" and existing or "20")
+            editBox:HighlightText()
+            editBox:SetFocus()
+        end
+    end,
+    OnAccept = function(self)
+        local editBox = self.editBox or _G[self:GetName() .. "EditBox"]
+        local num = tonumber(editBox and editBox:GetText() or "")
+        if num and num > 0 and pendingGoalItemID then
+            SetOrUpdateFarmingGoal(pendingGoalItemID, num)
+        else
+            DEFAULT_CHAT_FRAME:AddMessage("|cffff4444[Dave's Bags]|r Please enter a valid positive number.")
+        end
+        pendingGoalItemID = nil
+    end,
+    OnCancel = function()
+        pendingGoalItemID = nil
+    end,
+    EditBoxOnEnterPressed = function(self)
+        local parent = self:GetParent()
+        local btn1 = (parent and parent.button1) or (parent and _G[parent:GetName() .. "Button1"])
+        if btn1 and btn1:IsEnabled() then btn1:Click() end
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+PromptSetFarmingGoal = function(itemID, itemLink)
+    if not itemID then return end
+    pendingGoalItemID = itemID
+    local name = SafeGetItemInfo(itemLink or itemID) or ("Item #" .. tostring(itemID))
+    StaticPopup_Show("DAVESBAGS_SET_FARM_GOAL", name)
+end
+
+local function HandleGoalWindowDrop()
+    if not CursorHasItem or not CursorHasItem() then return false end
+    local itemID = nil
+    if C_Cursor and C_Cursor.GetCursorItem then
+        local loc = C_Cursor.GetCursorItem()
+        if loc and C_Item and C_Item.GetItemID then
+            itemID = C_Item.GetItemID(loc)
+        end
+    end
+    if not itemID and GetCursorInfo then
+        local infoType, id = GetCursorInfo()
+        if infoType == "item" and id then
+            itemID = id
+        end
+    end
+    ClearCursor()
+    if itemID then
+        PromptSetFarmingGoal(itemID)
+        return true
+    end
+    return false
+end
+
+local goalsFrame = CreateFrame("Frame", "DavesBagsFarmingGoalsFrame", UIParent)
+goalsFrame:SetSize(256, 86)
+goalsFrame:SetPoint("CENTER", UIParent, "CENTER", 260, 40)
+goalsFrame:SetFrameStrata("MEDIUM")
+goalsFrame:SetClampedToScreen(true)
+goalsFrame:SetMovable(true)
+goalsFrame:EnableMouse(true)
+applyWindowBackground(goalsFrame)
+createBorder(goalsFrame, WINDOW_BORDER_COLOR, 2)
+goalsFrame:Hide()
+
+local goalsHeader = CreateFrame("Frame", nil, goalsFrame)
+goalsHeader:SetPoint("TOPLEFT", goalsFrame, "TOPLEFT", 2, -2)
+goalsHeader:SetPoint("TOPRIGHT", goalsFrame, "TOPRIGHT", -2, -2)
+goalsHeader:SetHeight(24)
+applyWindowBackground(goalsHeader)
+createBorder(goalsHeader, WINDOW_BORDER_COLOR, 1)
+goalsHeader:EnableMouse(true)
+goalsHeader:RegisterForDrag("LeftButton")
+goalsHeader:SetScript("OnDragStart", function() goalsFrame:Raise(); goalsFrame:StartMoving() end)
+goalsHeader:SetScript("OnDragStop", function()
+    goalsFrame:StopMovingOrSizing()
+    EnsureFarmingGoalsDB()
+    local pt, _, relPt, x, y = goalsFrame:GetPoint()
+    if pt then
+        DavesBagsDB.goalsPos = {
+            point = pt,
+            relPoint = relPt or "CENTER",
+            x = math.floor((x or 0) + 0.5),
+            y = math.floor((y or 0) + 0.5),
+        }
+    end
+end)
+
+local goalsTitle = goalsHeader:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+goalsTitle:SetPoint("LEFT", goalsHeader, "LEFT", 8, 0)
+goalsTitle:SetText("Farming Goals (Bags + Bank)")
+goalsTitle:SetTextColor(GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
+
+local goalsCloseBtn = CreateFrame("Button", nil, goalsHeader, "UIPanelCloseButton")
+goalsCloseBtn:SetSize(22, 22)
+goalsCloseBtn:SetPoint("RIGHT", goalsHeader, "RIGHT", 0, 0)
+goalsCloseBtn:SetScript("OnClick", function()
+    EnsureFarmingGoalsDB()
+    DavesBagsDB.showGoalsWindow = false
+    goalsFrame:Hide()
+end)
+
+local goalsEmptyText = goalsFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+goalsEmptyText:SetPoint("CENTER", goalsFrame, "CENTER", 0, -10)
+goalsEmptyText:SetWidth(232)
+goalsEmptyText:SetTextColor(0.75, 0.75, 0.75)
+goalsEmptyText:SetText("Drop an item here or Alt+Right-Click\nany bag item to set a farming goal.")
+
+goalsFrame:SetScript("OnReceiveDrag", HandleGoalWindowDrop)
+goalsFrame:SetScript("OnMouseUp", function()
+    if CursorHasItem and CursorHasItem() then
+        HandleGoalWindowDrop()
+    end
+end)
+
+local goalRows = {}
+
+local function GetOrCreateGoalRow(index)
+    if not goalRows[index] then
+        local row = CreateFrame("Button", nil, goalsFrame)
+        row:SetSize(240, 32)
+        row:EnableMouse(true)
+        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+        row.bg = row:CreateTexture(nil, "BACKGROUND")
+        setTextureColor(row.bg, 1, 1, 1, 0.04)
+        row.bg:SetAllPoints(row)
+
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(24, 24)
+        row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+
+        row.nameText = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.nameText:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 6, 0)
+        row.nameText:SetPoint("TOPRIGHT", row, "TOPRIGHT", -26, 0)
+        row.nameText:SetJustifyH("LEFT")
+        row.nameText:SetWordWrap(false)
+
+        row.bar = CreateFrame("StatusBar", nil, row)
+        row.bar:SetHeight(11)
+        row.bar:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 6, 0)
+        row.bar:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -26, 0)
+        row.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        row.bar:SetMinMaxValues(0, 100)
+        row.bar.bg = row.bar:CreateTexture(nil, "BACKGROUND")
+        setTextureColor(row.bar.bg, 0.12, 0.10, 0.08, 0.90)
+        row.bar.bg:SetAllPoints(row.bar)
+
+        row.countText = row.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.countText:SetPoint("CENTER", row.bar, "CENTER", 0, 0)
+
+        row.delBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        row.delBtn:SetSize(20, 20)
+        row.delBtn:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+        row.delBtn:SetText("X")
+
+        row:SetScript("OnReceiveDrag", HandleGoalWindowDrop)
+        row:SetScript("OnClick", function(self)
+            if CursorHasItem and CursorHasItem() then
+                HandleGoalWindowDrop()
+                return
+            end
+            if self.itemID then
+                PromptSetFarmingGoal(self.itemID)
+            end
+        end)
+        row:SetScript("OnEnter", function(self)
+            if not self.itemID then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.itemName or "Item", GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
+            GameTooltip:AddDoubleLine("In Bags:", tostring(self.bagCount or 0), 0.9, 0.9, 0.9, 1, 1, 1)
+            GameTooltip:AddDoubleLine("In Bank (Cached):", tostring(self.bankCount or 0), 0.9, 0.9, 0.9, 0.65, 0.85, 1)
+            local rem = math.max(0, (self.goal or 0) - (self.total or 0))
+            if rem == 0 then
+                GameTooltip:AddDoubleLine("Progress:", string.format("%d / %d (Complete!)", self.total or 0, self.goal or 0), 0.3, 1, 0.4, 0.3, 1, 0.4)
+            else
+                GameTooltip:AddDoubleLine("Progress:", string.format("%d / %d (%d left)", self.total or 0, self.goal or 0, rem), 1, 0.82, 0.3, 1, 1, 1)
+            end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Click row to edit goal  |  Drop item to add", 0.65, 0.65, 0.65)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+        goalRows[index] = row
+    end
+    return goalRows[index]
+end
+
+UpdateFarmingGoals = function(silent)
+    EnsureFarmingGoalsDB()
+
+    if not goalsFrame._positioned and DavesBagsDB.goalsPos then
+        local p = DavesBagsDB.goalsPos
+        goalsFrame:ClearAllPoints()
+        goalsFrame:SetPoint(p.point or "CENTER", UIParent, p.relPoint or "CENTER", p.x or 260, p.y or 40)
+        goalsFrame._positioned = true
+    end
+
+    local goals = DavesBagsDB.farmingGoals
+
+    -- Always check for goal completion even if the window is hidden
+    for _, entry in ipairs(goals) do
+        local total = GetBagAndBankItemCount(entry.itemID)
+        if total >= entry.goal then
+            if not entry.completed then
+                entry.completed = true
+                if not silent then
+                    local itemName = SafeGetItemInfo(entry.itemID) or ("Item #" .. tostring(entry.itemID))
+                    ShowGoalReachedAlert(entry.itemID, itemName, total, entry.goal)
+                end
+            end
+        else
+            entry.completed = false
+        end
+    end
+
+    if not DavesBagsDB.showGoalsWindow then
+        goalsFrame:Hide()
+        return
+    end
+
+    local y = -30
+    for i, entry in ipairs(goals) do
+        local row = GetOrCreateGoalRow(i)
+        local total, bagCnt, bankCnt = GetBagAndBankItemCount(entry.itemID)
+        local itemName = SafeGetItemInfo(entry.itemID) or ("Item #" .. tostring(entry.itemID))
+        local pct = math.min(100, math.floor((total / math.max(1, entry.goal)) * 100))
+        local done = (total >= entry.goal)
+
+        row.itemID = entry.itemID
+        row.itemName = itemName
+        row.total = total
+        row.bagCount = bagCnt
+        row.bankCount = bankCnt
+        row.goal = entry.goal
+
+        row.icon:SetTexture(SafeGetItemIcon(entry.itemID))
+        row.nameText:SetText(done and ("|cff55ff55" .. itemName .. "|r") or itemName)
+        row.bar:SetValue(pct)
+        if done then
+            row.bar:SetStatusBarColor(0.20, 0.85, 0.35, 0.95)
+            row.countText:SetText(string.format("|cffccffcc%d / %d (Done!)|r", total, entry.goal))
+        else
+            row.bar:SetStatusBarColor(0.20, 0.65, 0.95, 0.90)
+            row.countText:SetText(string.format("%d / %d", total, entry.goal))
+        end
+
+        row.delBtn:SetScript("OnClick", function()
+            RemoveFarmingGoal(entry.itemID)
+        end)
+
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", goalsFrame, "TOPLEFT", 8, y)
+        row:Show()
+        y = y - 36
+    end
+
+    for i = #goals + 1, #goalRows do
+        goalRows[i]:Hide()
+    end
+
+    if #goals == 0 then
+        goalsEmptyText:Show()
+        goalsFrame:SetHeight(86)
+    else
+        goalsEmptyText:Hide()
+        goalsFrame:SetHeight(math.abs(y) + 6)
+    end
+    goalsFrame:Show()
+end
+
+ToggleFarmingGoalsWindow = function()
+    EnsureFarmingGoalsDB()
+    DavesBagsDB.showGoalsWindow = not DavesBagsDB.showGoalsWindow
+    if DavesBagsDB.showGoalsWindow then
+        UpdateFarmingGoals(true)
+        goalsFrame:Raise()
+    else
+        goalsFrame:Hide()
+    end
+end

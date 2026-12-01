@@ -1662,3 +1662,629 @@ minimapLoader:RegisterEvent("PLAYER_LOGIN")
 minimapLoader:SetScript("OnEvent", function()
     UpdateMinimapButtonPosition()
 end)
+
+-- =========================================================
+-- World Map Hover Zone Level Range Banner
+-- =========================================================
+local ZONE_LEVEL_BY_MAP_ID = {
+    -- Eastern Kingdoms (Classic Era)
+    [1429] = { 1, 10 },  -- Elwynn Forest
+    [1426] = { 1, 10 },  -- Dun Morogh
+    [1420] = { 1, 10 },  -- Tirisfal Glades
+    [1436] = { 10, 20 }, -- Westfall
+    [1432] = { 10, 20 }, -- Loch Modan
+    [1421] = { 10, 20 }, -- Silverpine Forest
+    [1433] = { 15, 25 }, -- Redridge Mountains
+    [1431] = { 18, 30 }, -- Duskwood
+    [1437] = { 20, 30 }, -- Wetlands
+    [1424] = { 20, 30 }, -- Hillsbrad Foothills
+    [1416] = { 30, 40 }, -- Alterac Mountains
+    [1417] = { 30, 40 }, -- Arathi Highlands
+    [1434] = { 30, 45 }, -- Stranglethorn Vale
+    [1418] = { 35, 45 }, -- Badlands
+    [1435] = { 35, 45 }, -- Swamp of Sorrows
+    [1425] = { 40, 50 }, -- The Hinterlands
+    [1427] = { 43, 50 }, -- Searing Gorge
+    [1419] = { 45, 55 }, -- Blasted Lands
+    [1428] = { 50, 58 }, -- Burning Steppes
+    [1422] = { 51, 58 }, -- Western Plaguelands
+    [1423] = { 53, 60 }, -- Eastern Plaguelands
+    [1430] = { 55, 60 }, -- Deadwind Pass
+    [1453] = "City",     -- Stormwind City
+    [1455] = "City",     -- Ironforge
+    [1458] = "City",     -- Undercity
+
+    -- Kalimdor (Classic Era)
+    [1411] = { 1, 10 },  -- Durotar
+    [1412] = { 1, 10 },  -- Mulgore
+    [1438] = { 1, 10 },  -- Teldrassil
+    [1439] = { 10, 20 }, -- Darkshore
+    [1413] = { 10, 25 }, -- The Barrens
+    [1442] = { 15, 27 }, -- Stonetalon Mountains
+    [1440] = { 18, 30 }, -- Ashenvale
+    [1441] = { 25, 35 }, -- Thousand Needles
+    [1443] = { 30, 40 }, -- Desolace
+    [1445] = { 35, 45 }, -- Dustwallow Marsh
+    [1444] = { 40, 50 }, -- Feralas
+    [1446] = { 40, 50 }, -- Tanaris
+    [1447] = { 45, 55 }, -- Azshara
+    [1448] = { 48, 55 }, -- Felwood
+    [1449] = { 48, 55 }, -- Un'Goro Crater
+    [1450] = "Sanctuary",-- Moonglade
+    [1451] = { 55, 60 }, -- Silithus
+    [1452] = { 53, 60 }, -- Winterspring
+    [1454] = "City",     -- Orgrimmar
+    [1456] = "City",     -- Thunder Bluff
+    [1457] = "City",     -- Darnassus
+}
+
+local ZONE_LEVEL_BY_NAME = {
+    ["Elwynn Forest"] = { 1, 10 },
+    ["Dun Morogh"] = { 1, 10 },
+    ["Tirisfal Glades"] = { 1, 10 },
+    ["Westfall"] = { 10, 20 },
+    ["Loch Modan"] = { 10, 20 },
+    ["Silverpine Forest"] = { 10, 20 },
+    ["Redridge Mountains"] = { 15, 25 },
+    ["Duskwood"] = { 18, 30 },
+    ["Wetlands"] = { 20, 30 },
+    ["Hillsbrad Foothills"] = { 20, 30 },
+    ["Alterac Mountains"] = { 30, 40 },
+    ["Arathi Highlands"] = { 30, 40 },
+    ["Stranglethorn Vale"] = { 30, 45 },
+    ["Badlands"] = { 35, 45 },
+    ["Swamp of Sorrows"] = { 35, 45 },
+    ["The Hinterlands"] = { 40, 50 },
+    ["Searing Gorge"] = { 43, 50 },
+    ["Blasted Lands"] = { 45, 55 },
+    ["Burning Steppes"] = { 50, 58 },
+    ["Western Plaguelands"] = { 51, 58 },
+    ["Eastern Plaguelands"] = { 53, 60 },
+    ["Deadwind Pass"] = { 55, 60 },
+    ["Stormwind City"] = "City",
+    ["Ironforge"] = "City",
+    ["Undercity"] = "City",
+    ["Durotar"] = { 1, 10 },
+    ["Mulgore"] = { 1, 10 },
+    ["Teldrassil"] = { 1, 10 },
+    ["Darkshore"] = { 10, 20 },
+    ["The Barrens"] = { 10, 25 },
+    ["Stonetalon Mountains"] = { 15, 27 },
+    ["Ashenvale"] = { 18, 30 },
+    ["Thousand Needles"] = { 25, 35 },
+    ["Desolace"] = { 30, 40 },
+    ["Dustwallow Marsh"] = { 35, 45 },
+    ["Feralas"] = { 40, 50 },
+    ["Tanaris"] = { 40, 50 },
+    ["Azshara"] = { 45, 55 },
+    ["Felwood"] = { 48, 55 },
+    ["Un'Goro Crater"] = { 48, 55 },
+    ["Moonglade"] = "Sanctuary",
+    ["Silithus"] = { 55, 60 },
+    ["Winterspring"] = { 53, 60 },
+    ["Orgrimmar"] = "City",
+    ["Thunder Bluff"] = "City",
+    ["Darnassus"] = "City",
+}
+
+local function GetZoneLevelRange(mapID, zoneName)
+    -- Retail / modern API if available
+    if mapID and C_Map and C_Map.GetMapLevels then
+        local ok, minLvl, maxLvl = pcall(C_Map.GetMapLevels, mapID)
+        if ok and minLvl and maxLvl and minLvl > 0 then
+            return { minLvl, maxLvl }
+        end
+    end
+    if mapID and ZONE_LEVEL_BY_MAP_ID[mapID] then
+        return ZONE_LEVEL_BY_MAP_ID[mapID]
+    end
+    if zoneName and ZONE_LEVEL_BY_NAME[zoneName] then
+        return ZONE_LEVEL_BY_NAME[zoneName]
+    end
+    return nil
+end
+
+local function GetLevelRangeColorHex(minLvl, maxLvl)
+    local pLvl = UnitLevel("player") or 1
+    if minLvl >= pLvl + 4 then
+        return "|cffff3333" -- Red (very hard)
+    elseif minLvl >= pLvl + 1 then
+        return "|cffff8822" -- Orange (challenging)
+    elseif pLvl >= minLvl and pLvl <= maxLvl then
+        return "|cffffd100" -- Yellow (on level)
+    elseif maxLvl >= pLvl - 5 then
+        return "|cff44dd44" -- Green (easy)
+    else
+        return "|cff999999" -- Gray (trivial)
+    end
+end
+
+local mapLevelBanner = nil
+local mapLevelTicker = 0
+
+local function EnsureMapLevelBanner()
+    if mapLevelBanner or not WorldMapFrame then return end
+    local parent = WorldMapFrame.ScrollContainer or WorldMapFrame
+    local banner = CreateFrame("Frame", "DavesQuestsMapLevelBanner", parent)
+    banner:SetHeight(26)
+    banner:SetPoint("TOP", parent, "TOP", 0, -10)
+    banner:SetFrameStrata("FULLSCREEN_DIALOG")
+    banner:SetFrameLevel(50)
+    banner:EnableMouse(false)
+
+    banner.bg = banner:CreateTexture(nil, "BACKGROUND")
+    setTextureColor(banner.bg, 0.06, 0.05, 0.04, 0.88)
+    banner.bg:SetAllPoints(banner)
+    createBorder(banner, WINDOW_BORDER_COLOR, 2)
+
+    banner.text = banner:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    banner.text:SetPoint("CENTER", banner, "CENTER", 0, 0)
+    banner:Hide()
+
+    mapLevelBanner = banner
+end
+
+local function UpdateWorldMapHoverLevel()
+    if not WorldMapFrame or not WorldMapFrame:IsShown() then
+        if mapLevelBanner then mapLevelBanner:Hide() end
+        return
+    end
+    EnsureMapLevelBanner()
+    if not mapLevelBanner then return end
+
+    local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+    if not mapID or not C_Map then
+        mapLevelBanner:Hide()
+        return
+    end
+
+    local targetMapID = nil
+    local targetName = nil
+
+    -- Check hovered sub-zone on Continent / World maps
+    if WorldMapFrame.GetNormalizedCursorPosition and C_Map.GetMapInfoAtPosition then
+        local cx, cy = WorldMapFrame:GetNormalizedCursorPosition()
+        if cx and cy and cx >= 0 and cx <= 1 and cy >= 0 and cy <= 1 then
+            local hoverInfo = C_Map.GetMapInfoAtPosition(mapID, cx, cy)
+            if hoverInfo and hoverInfo.mapID and hoverInfo.mapID ~= mapID then
+                targetMapID = hoverInfo.mapID
+                targetName = hoverInfo.name
+            end
+        end
+    end
+
+    -- Fallback: when already zoomed into a specific zone, show that zone's range
+    if not targetMapID then
+        local curInfo = C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
+        if curInfo and curInfo.name then
+            targetMapID = mapID
+            targetName = curInfo.name
+        end
+    end
+
+    local lvlData = GetZoneLevelRange(targetMapID, targetName)
+    if not lvlData or not targetName then
+        mapLevelBanner:Hide()
+        return
+    end
+
+    local displayStr
+    if type(lvlData) == "table" then
+        local col = GetLevelRangeColorHex(lvlData[1], lvlData[2])
+        displayStr = string.format("|cffffd100%s|r  %s(%d-%d)|r", targetName, col, lvlData[1], lvlData[2])
+    else
+        displayStr = string.format("|cffffd100%s|r  |cff66ccff(%s)|r", targetName, tostring(lvlData))
+    end
+
+    mapLevelBanner.text:SetText(displayStr)
+    local textW = mapLevelBanner.text:GetStringWidth() or 140
+    mapLevelBanner:SetWidth(math.max(120, textW + 24))
+    mapLevelBanner:Show()
+end
+
+local mapLevelWatcher = CreateFrame("Frame")
+mapLevelWatcher:SetScript("OnUpdate", function(_, elapsed)
+    mapLevelTicker = mapLevelTicker + elapsed
+    if mapLevelTicker < 0.08 then return end
+    mapLevelTicker = 0
+    UpdateWorldMapHoverLevel()
+end)
+
+-- =========================================================
+-- World Map Zone Quests Toggle, Filters, Pins & Auto-Discovery
+-- =========================================================
+local function EnsureMapQuestSettings()
+    DavesQuestsDB = DavesQuestsDB or {}
+    DavesQuestsDB.mapQuests = DavesQuestsDB.mapQuests or {}
+    local mq = DavesQuestsDB.mapQuests
+    if mq.enabled == nil then mq.enabled = true end
+    if mq.hideCompleted == nil then mq.hideCompleted = true end
+    if mq.hideLowLevel == nil then mq.hideLowLevel = true end
+    if mq.hideHighLevel == nil then mq.hideHighLevel = true end
+    if mq.hideActive == nil then mq.hideActive = true end
+    return mq
+end
+
+local function IsQuestCompletedSafe(questID)
+    if not questID then return false end
+    if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        return C_QuestLog.IsQuestFlaggedCompleted(questID) and true or false
+    elseif IsQuestFlaggedCompleted then
+        return IsQuestFlaggedCompleted(questID) and true or false
+    end
+    return false
+end
+
+local function IsQuestInLogSafe(questID)
+    if not questID then return false end
+    if C_QuestLog and C_QuestLog.IsOnQuest then
+        return C_QuestLog.IsOnQuest(questID) and true or false
+    elseif C_QuestLog and C_QuestLog.GetLogIndexForQuestID then
+        return C_QuestLog.GetLogIndexForQuestID(questID) ~= nil
+    end
+    return false
+end
+
+local function GetQuestDifficultyColor(questLevel)
+    local pLvl = UnitLevel("player") or 1
+    local diff = (questLevel or pLvl) - pLvl
+    if diff >= 5 then
+        return 1.0, 0.20, 0.20, "|cffff3333" -- Red (too high)
+    elseif diff >= 3 then
+        return 1.0, 0.55, 0.15, "|cffff8822" -- Orange
+    elseif diff >= -2 then
+        return 1.0, 0.85, 0.15, "|cffffd100" -- Yellow
+    elseif diff >= -6 then
+        return 0.25, 0.85, 0.25, "|cff44dd44" -- Green
+    else
+        return 0.65, 0.65, 0.65, "|cff999999" -- Gray (low-level)
+    end
+end
+
+local mapQuestOverlay = nil
+local mapQuestPins = {}
+local mapQuestBtn = nil
+local mapQuestMenu = nil
+local RefreshWorldMapQuestPins
+
+local function GetMapQuestOverlay()
+    if mapQuestOverlay then return mapQuestOverlay end
+    if not WorldMapFrame or not WorldMapFrame.GetCanvas then return nil end
+    local canvas = WorldMapFrame:GetCanvas()
+    if not canvas then return nil end
+    mapQuestOverlay = CreateFrame("Frame", "DavesQuestsMapPinOverlay", canvas)
+    mapQuestOverlay:SetAllPoints(canvas)
+    mapQuestOverlay:SetFrameStrata("HIGH")
+    return mapQuestOverlay
+end
+
+local function GetMapQuestPin(index)
+    local parent = GetMapQuestOverlay()
+    if not mapQuestPins[index] then
+        local pin = CreateFrame("Button", nil, parent or WorldMapFrame)
+        pin:SetSize(16, 16)
+        pin:EnableMouse(true)
+        pin:RegisterForClicks("LeftButtonUp")
+
+        pin.icon = pin:CreateTexture(nil, "ARTWORK")
+        pin.icon:SetAllPoints(pin)
+        pin.icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+
+        pin:SetScript("OnEnter", function(self)
+            if not self.pinData then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.pinData.giver or "Quest Giver", GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
+            GameTooltip:AddLine(string.format("Coords: %.1f, %.1f", (self.pinData.x or 0) * 100, (self.pinData.y or 0) * 100), 0.75, 0.75, 0.75)
+            GameTooltip:AddLine(" ")
+
+            for _, q in ipairs(self.pinData.quests) do
+                local _, _, _, hex = GetQuestDifficultyColor(q.l)
+                local tag = ""
+                if q._completed then
+                    tag = " |cff888888(Completed)|r"
+                elseif q._active then
+                    tag = " |cff55ccff(In Log)|r"
+                elseif q._tooHigh then
+                    tag = string.format(" |cffff4444(Req Lvl %d)|r", q.m or q.l or 1)
+                end
+                GameTooltip:AddLine(string.format("%s[%d] %s|r%s", hex, q.l or 0, q.n or "Quest", tag), 1, 1, 1)
+            end
+
+            if C_Map and C_Map.SetUserWaypoint then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine("<Left-Click to set waypoint>", 0.5, 0.85, 1.0)
+            end
+            GameTooltip:Show()
+        end)
+
+        pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        pin:SetScript("OnClick", function(self)
+            if not self.pinData then return end
+            local mapID = WorldMapFrame and WorldMapFrame:GetMapID()
+            if mapID and C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+                pcall(function()
+                    local pt = UiMapPoint.CreateFromCoordinates(mapID, self.pinData.x, self.pinData.y)
+                    C_Map.SetUserWaypoint(pt)
+                    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+                        C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+                    end
+                end)
+            end
+        end)
+
+        mapQuestPins[index] = pin
+    end
+    return mapQuestPins[index]
+end
+
+local function HideAllMapQuestPins()
+    for _, pin in ipairs(mapQuestPins) do
+        pin:Hide()
+    end
+end
+
+RefreshWorldMapQuestPins = function()
+    if not WorldMapFrame or not WorldMapFrame:IsShown() then
+        HideAllMapQuestPins()
+        return
+    end
+    local mq = EnsureMapQuestSettings()
+    if not mq.enabled or not addon.GetZoneQuests then
+        HideAllMapQuestPins()
+        return
+    end
+
+    local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+    local canvas = WorldMapFrame.GetCanvas and WorldMapFrame:GetCanvas()
+    if not mapID or not canvas then
+        HideAllMapQuestPins()
+        return
+    end
+
+    local canvasW = canvas:GetWidth()
+    local canvasH = canvas:GetHeight()
+    if not canvasW or canvasW == 0 or not canvasH or canvasH == 0 then
+        HideAllMapQuestPins()
+        return
+    end
+
+    local quests, sourceLabel = addon.GetZoneQuests(mapID)
+    if mapQuestMenu and mapQuestMenu.sourceText then
+        mapQuestMenu.sourceText:SetText("Source: " .. (sourceLabel or "Built-in"))
+    end
+
+    local pLvl = UnitLevel("player") or 1
+    local pFaction = UnitFactionGroup("player") -- "Alliance" or "Horde"
+    local fCode = (pFaction == "Alliance") and "A" or ((pFaction == "Horde") and "H" or "B")
+
+    -- Group matching quests by NPC + rounded coords so pins don't stack
+    local grouped = {}
+    local groupOrder = {}
+
+    for _, q in ipairs(quests) do
+        local keep = true
+
+        -- Faction check
+        if q.f and q.f ~= "B" and fCode ~= "B" and q.f ~= fCode then
+            keep = false
+        end
+
+        -- Prerequisite check (hide follow-ups not yet unlocked)
+        if keep and q.p and not IsQuestCompletedSafe(q.p) then
+            keep = false
+        end
+
+        local completed = keep and IsQuestCompletedSafe(q.id) or false
+        local active = keep and (not completed) and IsQuestInLogSafe(q.id) or false
+        local qLvl = q.l or pLvl
+        local minLvl = q.m or 1
+        local isLow = (qLvl <= pLvl - 7)
+        local isTooHigh = (pLvl < minLvl) or (qLvl >= pLvl + 5)
+
+        if keep and mq.hideCompleted and completed then keep = false end
+        if keep and mq.hideActive and active then keep = false end
+        if keep and mq.hideLowLevel and isLow then keep = false end
+        if keep and mq.hideHighLevel and isTooHigh then keep = false end
+
+        if keep and q.x and q.y then
+            local key = string.format("%s_%.2f_%.2f", q.g or "NPC", q.x, q.y)
+            if not grouped[key] then
+                grouped[key] = {
+                    giver = q.g or "Quest Giver",
+                    x = q.x,
+                    y = q.y,
+                    quests = {},
+                    bestLevel = qLvl,
+                    anyAvailable = false,
+                }
+                table.insert(groupOrder, key)
+            end
+            table.insert(grouped[key].quests, {
+                id = q.id,
+                n = q.n,
+                l = qLvl,
+                m = minLvl,
+                _completed = completed,
+                _active = active,
+                _tooHigh = isTooHigh,
+            })
+            if not completed and not active then
+                grouped[key].anyAvailable = true
+            end
+        end
+    end
+
+    local pinIdx = 0
+    for _, key in ipairs(groupOrder) do
+        local g = grouped[key]
+        pinIdx = pinIdx + 1
+        local pin = GetMapQuestPin(pinIdx)
+        pin.pinData = g
+
+        -- Tint icon based on first quest difficulty (dimmed if all completed/active)
+        local firstQ = g.quests[1]
+        local r, gr, b = GetQuestDifficultyColor(firstQ and firstQ.l or pLvl)
+        if not g.anyAvailable then
+            pin.icon:SetDesaturated(true)
+            pin.icon:SetVertexColor(0.6, 0.6, 0.6, 0.75)
+        elseif firstQ and (firstQ.l or pLvl) <= pLvl - 7 then
+            pin.icon:SetDesaturated(true)
+            pin.icon:SetVertexColor(0.75, 0.75, 0.75, 0.85)
+        else
+            pin.icon:SetDesaturated(false)
+            pin.icon:SetVertexColor(r, gr, b, 1.0)
+        end
+
+        pin:ClearAllPoints()
+        pin:SetPoint("CENTER", canvas, "TOPLEFT", g.x * canvasW, -g.y * canvasH)
+        pin:Show()
+    end
+
+    for i = pinIdx + 1, #mapQuestPins do
+        mapQuestPins[i]:Hide()
+    end
+end
+
+local mapQuestHooked = false
+local function EnsureWorldMapQuestControls()
+    if not WorldMapFrame then return end
+
+    if not mapQuestHooked then
+        mapQuestHooked = true
+        if WorldMapFrame.OnMapChanged then
+            hooksecurefunc(WorldMapFrame, "OnMapChanged", RefreshWorldMapQuestPins)
+        end
+        if WorldMapFrame.SetMapID then
+            hooksecurefunc(WorldMapFrame, "SetMapID", RefreshWorldMapQuestPins)
+        end
+        if EventRegistry and EventRegistry.RegisterCallback then
+            EventRegistry:RegisterCallback("MapCanvas.MapSet", RefreshWorldMapQuestPins, "DavesQuestsMapPins")
+        end
+        WorldMapFrame:HookScript("OnShow", RefreshWorldMapQuestPins)
+        WorldMapFrame:HookScript("OnHide", function()
+            if mapQuestMenu then mapQuestMenu:Hide() end
+            HideAllMapQuestPins()
+        end)
+    end
+
+    if mapQuestBtn then return end
+    local parent = WorldMapFrame.ScrollContainer or WorldMapFrame
+
+    local btn = CreateFrame("Button", "DavesQuestsMapToggleBtn", parent, "UIPanelButtonTemplate")
+    btn:SetSize(84, 22)
+    btn:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -10)
+    btn:SetFrameStrata("FULLSCREEN_DIALOG")
+    btn:SetFrameLevel(60)
+    btn:SetText("Quests v")
+    mapQuestBtn = btn
+
+    local menu = CreateFrame("Frame", "DavesQuestsMapFilterMenu", parent)
+    menu:SetSize(210, 152)
+    menu:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -2)
+    menu:SetFrameStrata("TOOLTIP")
+    menu:SetFrameLevel(100)
+    menu:EnableMouse(true)
+    menu.solidBg = menu:CreateTexture(nil, "BACKGROUND", nil, -8)
+    setTextureColor(menu.solidBg, 0.98, 0.95, 0.86, 1.0)
+    menu.solidBg:SetAllPoints(menu)
+    createBorder(menu, WINDOW_BORDER_COLOR, 2)
+    menu:Hide()
+    mapQuestMenu = menu
+
+    local filterDefs = {
+        { key = "enabled",       label = "Show Zone Quests" },
+        { key = "hideCompleted", label = "Hide Completed Quests" },
+        { key = "hideLowLevel",  label = "Hide Low-Level (Gray)" },
+        { key = "hideHighLevel", label = "Hide Too High-Level" },
+        { key = "hideActive",    label = "Hide Active (In Log)" },
+    }
+    menu.rows = {}
+
+    local function UpdateMapQuestMenuLabels()
+        local mq = EnsureMapQuestSettings()
+        for i, def in ipairs(filterDefs) do
+            local row = menu.rows[i]
+            if row then
+                if mq[def.key] then
+                    row.text:SetText("|cff008800[x]|r " .. def.label)
+                else
+                    row.text:SetText("|cff888888[ ]|r " .. def.label)
+                end
+            end
+        end
+    end
+
+    for i, def in ipairs(filterDefs) do
+        local row = CreateFrame("Button", nil, menu)
+        row:SetSize(198, 22)
+        row:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -6 - ((i - 1) * 23))
+        row.highlight = row:CreateTexture(nil, "HIGHLIGHT")
+        setTextureColor(row.highlight, 0.85, 0.70, 0.40, 0.4)
+        row.highlight:SetAllPoints(row)
+
+        row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.text:SetPoint("LEFT", row, "LEFT", 4, 0)
+        row.text:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+        row.text:SetJustifyH("LEFT")
+        row.text:SetTextColor(0.12, 0.09, 0.05)
+
+        row:SetScript("OnClick", function()
+            local mq = EnsureMapQuestSettings()
+            mq[def.key] = not mq[def.key]
+            UpdateMapQuestMenuLabels()
+            RefreshWorldMapQuestPins()
+        end)
+        menu.rows[i] = row
+    end
+
+    menu.sourceText = menu:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    menu.sourceText:SetPoint("BOTTOMLEFT", menu, "BOTTOMLEFT", 10, 8)
+    menu.sourceText:SetTextColor(0.45, 0.35, 0.20)
+    menu.sourceText:SetText("Source: Built-in + Auto")
+
+    btn:SetScript("OnClick", function()
+        if menu:IsShown() then
+            menu:Hide()
+        else
+            UpdateMapQuestMenuLabels()
+            menu:Show()
+            menu:Raise()
+        end
+    end)
+
+    UpdateMapQuestMenuLabels()
+end
+
+-- Auto-discovery & refresh event listener for World Map quest pins
+local mapQuestEventFrame = CreateFrame("Frame")
+mapQuestEventFrame:RegisterEvent("PLAYER_LOGIN")
+mapQuestEventFrame:RegisterEvent("ADDON_LOADED")
+mapQuestEventFrame:RegisterEvent("QUEST_DETAIL")
+mapQuestEventFrame:RegisterEvent("QUEST_ACCEPTED")
+mapQuestEventFrame:RegisterEvent("QUEST_TURNED_IN")
+mapQuestEventFrame:RegisterEvent("PLAYER_LEVEL_UP")
+mapQuestEventFrame:SetScript("OnEvent", function(_, event, arg1)
+    if event == "PLAYER_LOGIN" or (event == "ADDON_LOADED" and (arg1 == "Blizzard_WorldMap" or arg1 == addonName)) then
+        EnsureWorldMapQuestControls()
+        RefreshWorldMapQuestPins()
+    elseif event == "QUEST_DETAIL" then
+        if addon.RecordDiscoveredQuest and C_Map and C_Map.GetBestMapForUnit then
+            local qID = GetQuestID and GetQuestID()
+            local qTitle = GetTitleText and GetTitleText()
+            local giver = UnitName and UnitName("npc")
+            local mapID = C_Map.GetBestMapForUnit("player")
+            if qID and qID > 0 and mapID and C_Map.GetPlayerMapPosition then
+                local pos = C_Map.GetPlayerMapPosition(mapID, "player")
+                if pos then
+                    local x, y = pos:GetXY()
+                    local pFaction = UnitFactionGroup("player")
+                    local fCode = (pFaction == "Alliance") and "A" or ((pFaction == "Horde") and "H" or "B")
+                    addon.RecordDiscoveredQuest(qID, qTitle, UnitLevel("player") or 1, 1, giver, mapID, x, y, fCode)
+                    RefreshWorldMapQuestPins()
+                end
+            end
+        end
+    else
+        RefreshWorldMapQuestPins()
+    end
+end)

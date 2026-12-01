@@ -5,6 +5,7 @@
 ## Notes: Lightweight unified single-window bag replacement with Bank Cache and HUD bar.
 ## Author: Dave
 ## Version: 1.0.0
+## Version: 1.1.0
 ## X-License: MIT
 ## X-Category: Bags & Inventory
 ## X-ChangeLog: CHANGELOG.md

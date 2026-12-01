@@ -4,7 +4,7 @@
 ## Title: |cffffd100Dave's|r |cffffffffNotes|r
 ## Notes: Lightweight 2-pane dark notebook and journal with pop-out notes.
 ## Author: Dave
-## Version: 1.0.0
+## Version: 1.1.0
 ## X-License: MIT
 ## X-Category: Miscellaneous
 ## X-ChangeLog: CHANGELOG.md

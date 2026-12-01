@@ -12,5 +12,7 @@
 ## Category-enUS: Dave's AddOns
 ## IconTexture: Interface\Icons\INV_Misc_Book_08
 ## SavedVariables: DavesQuestsDB
+## OptionalDeps: Questie, QuestieDB
 
+QuestDB.lua
 DavesQuests.lua

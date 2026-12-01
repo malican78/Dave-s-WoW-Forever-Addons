@@ -55,6 +55,9 @@ local DEFAULTS = {
     dungeonPetWarning = true,
     showAlertBanner = true,
     playSound = true,
+    showThreatMeter = true,
+    meterCombatOnly = false,
+    showGroupThreat = true,
     intensity = 0.85, -- 0.2 to 1.0
     playerColor = { r = 0.15, g = 0.55, b = 1.00 }, -- Blue default
     petColor = { r = 0.15, g = 0.85, b = 0.45 },    -- Green default
@@ -64,9 +67,14 @@ local function InitDB()
     DavesAggroDB = DavesAggroDB or {}
     for k, v in pairs(DEFAULTS) do
         if DavesAggroDB[k] == nil then
-            DavesAggroDB[k] = v
+            if type(v) == "table" then
+                DavesAggroDB[k] = { r = v.r, g = v.g, b = v.b }
+            else
+                DavesAggroDB[k] = v
+            end
         end
     end
+    DavesAggroDB.meterPos = DavesAggroDB.meterPos or { point = "CENTER", relPoint = "CENTER", x = 0, y = -190 }
 end
 
 -- Helper styling
@@ -373,8 +381,320 @@ animFrame:SetScript("OnUpdate", function(self, elapsed)
     end
 end)
 
+-- =========================================================
+-- Visual Layer 5: Movable Live Threat Meter
+-- =========================================================
+local ToggleConfigFrame
+local threatMeter = CreateFrame("Frame", "DavesAggroThreatMeter", UIParent)
+threatMeter:SetSize(224, 44)
+threatMeter:SetPoint("CENTER", UIParent, "CENTER", 0, -190)
+threatMeter:SetFrameStrata("MEDIUM")
+threatMeter:SetClampedToScreen(true)
+threatMeter:SetMovable(true)
+threatMeter:EnableMouse(true)
+threatMeter:RegisterForDrag("LeftButton")
+
+threatMeter.bg = threatMeter:CreateTexture(nil, "BACKGROUND")
+setTextureColor(threatMeter.bg, 0.06, 0.05, 0.04, 0.86)
+threatMeter.bg:SetAllPoints(threatMeter)
+createBorder(threatMeter, WINDOW_BORDER_COLOR, 2)
+
+threatMeter.title = threatMeter:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+threatMeter.title:SetPoint("TOPLEFT", threatMeter, "TOPLEFT", 8, -5)
+threatMeter.title:SetPoint("TOPRIGHT", threatMeter, "TOPRIGHT", -8, -5)
+threatMeter.title:SetJustifyH("LEFT")
+threatMeter.title:SetWordWrap(false)
+threatMeter.title:SetTextColor(GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
+threatMeter.title:SetText("Threat Meter")
+
+local function CreateThreatBar(parent, yOffset)
+    local bar = CreateFrame("StatusBar", nil, parent)
+    bar:SetSize(208, 16)
+    bar:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, yOffset)
+    bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    bar:SetMinMaxValues(0, 100)
+    bar:SetValue(0)
+
+    bar.bg = bar:CreateTexture(nil, "BACKGROUND")
+    setTextureColor(bar.bg, 0.14, 0.12, 0.10, 0.90)
+    bar.bg:SetAllPoints(bar)
+
+    bar.selfBorder = CreateFrame("Frame", nil, bar)
+    bar.selfBorder:SetAllPoints(bar)
+    createBorder(bar.selfBorder, { 1.0, 0.85, 0.25 }, 1)
+    bar.selfBorder:Hide()
+
+    bar.leftText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    bar.leftText:SetPoint("LEFT", bar, "LEFT", 5, 0)
+    bar.leftText:SetPoint("RIGHT", bar, "RIGHT", -40, 0)
+    bar.leftText:SetJustifyH("LEFT")
+    bar.leftText:SetWordWrap(false)
+
+    bar.rightText = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    bar.rightText:SetPoint("RIGHT", bar, "RIGHT", -5, 0)
+    bar.rightText:SetJustifyH("RIGHT")
+
+    return bar
+end
+
+local MAX_METER_ROWS = 8
+local meterBars = {}
+for i = 1, MAX_METER_ROWS do
+    local b = CreateThreatBar(threatMeter, -22 - ((i - 1) * 20))
+    b:Hide()
+    meterBars[i] = b
+end
+
+threatMeter:SetScript("OnDragStart", function(self)
+    self:StartMoving()
+end)
+threatMeter:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    InitDB()
+    local pt, _, relPt, x, y = self:GetPoint()
+    if pt then
+        DavesAggroDB.meterPos = {
+            point = pt,
+            relPoint = relPt or "CENTER",
+            x = math.floor((x or 0) + 0.5),
+            y = math.floor((y or 0) + 0.5),
+        }
+    end
+end)
+threatMeter:SetScript("OnMouseUp", function(_, button)
+    if button == "RightButton" and ToggleConfigFrame then
+        ToggleConfigFrame()
+    end
+end)
+threatMeter:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Dave's Aggro - Threat Meter", GOLD_TEXT_COLOR[1], GOLD_TEXT_COLOR[2], GOLD_TEXT_COLOR[3])
+    GameTooltip:AddLine("Left-Click & Drag: Move meter", 0.9, 0.9, 0.9)
+    GameTooltip:AddLine("Right-Click: Open Dave's Aggro settings", 0.7, 0.9, 1.0)
+    GameTooltip:Show()
+end)
+threatMeter:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+local function GetBarColorForPercent(pct, isTanking, isPet)
+    if isPet then
+        local c = (DavesAggroDB and DavesAggroDB.petColor) or DEFAULTS.petColor
+        return c.r, c.g, c.b
+    end
+    if isTanking or pct >= 100 then
+        local c = (DavesAggroDB and DavesAggroDB.playerColor) or DEFAULTS.playerColor
+        return c.r, c.g, c.b
+    elseif pct >= 85 then
+        return 1.0, 0.45, 0.10 -- Orange (about to pull)
+    elseif pct >= 60 then
+        return 1.0, 0.82, 0.15 -- Yellow (caution)
+    else
+        return 0.25, 0.80, 0.35 -- Green (safe)
+    end
+end
+
+local function RestoreThreatMeterPos()
+    if not DavesAggroDB or not DavesAggroDB.meterPos then return end
+    local pos = DavesAggroDB.meterPos
+    threatMeter:ClearAllPoints()
+    threatMeter:SetPoint(pos.point or "CENTER", UIParent, pos.relPoint or "CENTER", pos.x or 0, pos.y or -190)
+end
+
+local function GetUnitBarColor(unit, pct, isTanking, isPlayer, isPet)
+    if isPlayer then
+        return GetBarColorForPercent(pct, isTanking, false)
+    end
+    if isPet then
+        return GetBarColorForPercent(pct, isTanking, true)
+    end
+    if unit and UnitClass then
+        local _, classFile = UnitClass(unit)
+        local c = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+        if c then
+            return c.r, c.g, c.b
+        end
+    end
+    return 0.55, 0.70, 0.90
+end
+
+local function RenderMeterRows(rows)
+    local count = math.min(MAX_METER_ROWS, #rows)
+    for i = 1, count do
+        local d = rows[i]
+        local bar = meterBars[i]
+        bar:SetStatusBarColor(d.r, d.g, d.b, d.a or 0.92)
+        bar:SetValue(d.pct)
+        bar.leftText:SetText(d.left)
+        bar.rightText:SetText(d.right)
+        if d.isPlayer and count > 1 then
+            bar.selfBorder:Show()
+        else
+            bar.selfBorder:Hide()
+        end
+        bar:Show()
+    end
+    for i = count + 1, MAX_METER_ROWS do
+        meterBars[i]:Hide()
+    end
+    threatMeter:SetHeight(24 + (math.max(1, count) * 20))
+end
+
+local function UpdateThreatMeter()
+    if not DavesAggroDB or not DavesAggroDB.enabled or not DavesAggroDB.showThreatMeter then
+        threatMeter:Hide()
+        return
+    end
+
+    local inCombat = UnitAffectingCombat("player")
+    if DavesAggroDB.meterCombatOnly and not inCombat and not testState then
+        threatMeter:Hide()
+        return
+    end
+
+    threatMeter:Show()
+
+    -- Test Preview Mode
+    if testState then
+        threatMeter.title:SetText("Threat: Training Dummy (Preview)")
+        local rows = {}
+        if testState == "PLAYER_AGGRO" then
+            local r, g, b = GetBarColorForPercent(100, true, false)
+            table.insert(rows, { r = r, g = g, b = b, pct = 100, left = "You (AGGRO!)", right = "100%", isPlayer = true })
+            if DavesAggroDB.showGroupThreat then
+                table.insert(rows, { r = 0.78, g = 0.61, b = 0.43, pct = 82, left = "Tank", right = "82%" })
+                table.insert(rows, { r = 0.25, g = 0.78, b = 0.92, pct = 64, left = "Mage", right = "64%" })
+            end
+        elseif testState == "HIGH_THREAT" then
+            if DavesAggroDB.showGroupThreat then
+                table.insert(rows, { r = 0.78, g = 0.61, b = 0.43, pct = 100, left = "Tank (AGGRO)", right = "100%" })
+            end
+            local r, g, b = GetBarColorForPercent(88, false, false)
+            table.insert(rows, { r = r, g = g, b = b, pct = 88, left = "You (High Threat)", right = "88%", isPlayer = true })
+            if DavesAggroDB.showGroupThreat then
+                table.insert(rows, { r = 1.00, g = 0.96, b = 0.41, pct = 59, left = "Rogue", right = "59%" })
+            end
+        elseif testState == "PET_AGGRO" or testState == "PET_PULLED_AGGRO" then
+            local petR, petG, petB = GetBarColorForPercent(100, true, true)
+            if testState == "PET_PULLED_AGGRO" then petR, petG, petB = 1.0, 0.35, 0.05 end
+            table.insert(rows, { r = petR, g = petG, b = petB, pct = 100, left = (testState == "PET_PULLED_AGGRO" and "Pet (PULLED!)" or "Pet (Tanking)"), right = "100%" })
+            local pr, pg, pb = GetBarColorForPercent(62, false, false)
+            table.insert(rows, { r = pr, g = pg, b = pb, pct = 62, left = "You", right = "62%", isPlayer = true })
+        end
+        RenderMeterRows(rows)
+        return
+    end
+
+    -- Live Target Threat
+    local hasHostileTarget = UnitExists("target") and not UnitIsDead("target") and UnitCanAttack("player", "target")
+    if not hasHostileTarget then
+        threatMeter.title:SetText(inCombat and "Threat: No Hostile Target" or "Threat Meter (Idle)")
+        RenderMeterRows({
+            { r = 0.30, g = 0.30, b = 0.30, a = 0.75, pct = 0, left = "You", right = "0%", isPlayer = true }
+        })
+        return
+    end
+
+    local targetName = UnitName("target") or "Target"
+    threatMeter.title:SetText("Threat: " .. targetName)
+
+    local entries = {}
+    local seenGUID = {}
+
+    local function AddUnitThreat(unit, isPlayer, isPet)
+        if not UnitExists(unit) or UnitIsDeadOrGhost(unit) then return end
+        local guid = UnitGUID and UnitGUID(unit)
+        if guid and seenGUID[guid] then return end
+        if guid then seenGUID[guid] = true end
+
+        local ok, isTanking, status, scaledPct, rawPct, threatVal = pcall(UnitDetailedThreatSituation, unit, "target")
+        if not ok then return end
+
+        local pct = math.floor((tonumber(scaledPct) or tonumber(rawPct) or 0) + 0.5)
+        if isTanking and pct < 100 then pct = 100 end
+        pct = math.max(0, math.min(100, pct))
+        local rawNum = tonumber(threatVal) or 0
+
+        if not isPlayer and not isTanking and pct <= 0 and rawNum <= 0 then
+            return
+        end
+
+        local uName = isPlayer and "You" or (UnitName(unit) or unit)
+        local label = uName
+        if isTanking then
+            label = isPlayer and "You (AGGRO!)" or (uName .. " (AGGRO)")
+        end
+
+        local r, g, b = GetUnitBarColor(unit, pct, isTanking, isPlayer, isPet)
+        table.insert(entries, {
+            r = r, g = g, b = b,
+            pct = pct,
+            raw = rawNum,
+            isTanking = isTanking and true or false,
+            isPlayer = isPlayer and true or false,
+            left = label,
+            right = pct .. "%",
+        })
+    end
+
+    AddUnitThreat("player", true, false)
+    if UnitExists("pet") then
+        AddUnitThreat("pet", false, true)
+    end
+
+    if DavesAggroDB.showGroupThreat then
+        if IsInRaid and IsInRaid() then
+            local numRaid = GetNumGroupMembers and GetNumGroupMembers() or 0
+            for i = 1, numRaid do
+                AddUnitThreat("raid" .. i, false, false)
+                AddUnitThreat("raidpet" .. i, false, true)
+            end
+        elseif IsInGroup and IsInGroup() then
+            for i = 1, 4 do
+                AddUnitThreat("party" .. i, false, false)
+                AddUnitThreat("partypet" .. i, false, true)
+            end
+        end
+    end
+
+    table.sort(entries, function(a, b)
+        if a.isTanking ~= b.isTanking then return a.isTanking end
+        if a.pct ~= b.pct then return a.pct > b.pct end
+        if a.raw ~= b.raw then return a.raw > b.raw end
+        if a.isPlayer ~= b.isPlayer then return a.isPlayer end
+        return a.left < b.left
+    end)
+
+    -- In large raids, always keep the player's own row visible in the last slot if outside top 8
+    if #entries > MAX_METER_ROWS then
+        local playerInTop = false
+        for i = 1, MAX_METER_ROWS do
+            if entries[i].isPlayer then playerInTop = true; break end
+        end
+        if not playerInTop then
+            for i = MAX_METER_ROWS + 1, #entries do
+                if entries[i].isPlayer then
+                    entries[MAX_METER_ROWS] = entries[i]
+                    break
+                end
+            end
+        end
+    end
+
+    RenderMeterRows(entries)
+end
+
+local meterTicker = 0
+threatMeter:SetScript("OnUpdate", function(_, elapsed)
+    meterTicker = meterTicker + elapsed
+    if meterTicker < 0.15 then return end
+    meterTicker = 0
+    if UnitAffectingCombat("player") then
+        UpdateThreatMeter()
+    end
+end)
+
 local function RefreshThreat()
     ApplyVisualState(EvaluateThreatState())
+    UpdateThreatMeter()
 end
 
 -- =========================================================
@@ -422,10 +742,10 @@ local function CreateCheckbox(parent, label, yOffset, key)
     return cb
 end
 
-local function ToggleConfigFrame()
+ToggleConfigFrame = function()
     if not configFrame then
         configFrame = CreateFrame("Frame", "DavesAggroConfigFrame", UIParent)
-        configFrame:SetSize(295, 420)
+        configFrame:SetSize(295, 504)
         configFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
         configFrame:SetFrameStrata("DIALOG")
         configFrame:SetMovable(true)
@@ -461,6 +781,9 @@ local function ToggleConfigFrame()
         CreateCheckbox(configFrame, "Dungeon Pet-Aggro Warning", -186, "dungeonPetWarning")
         CreateCheckbox(configFrame, "Show On-Screen Alert Banner", -214, "showAlertBanner")
         CreateCheckbox(configFrame, "Alert Sound on Aggro Pull", -242, "playSound")
+        CreateCheckbox(configFrame, "Show Movable Threat Meter", -270, "showThreatMeter")
+        CreateCheckbox(configFrame, "Only Show Meter in Combat", -298, "meterCombatOnly")
+        CreateCheckbox(configFrame, "Show Party/Raid in Threat Meter", -326, "showGroupThreat")
 
         -- Color Swatch Row Helper (with bright active ring + checkmark)
         local function ColorsMatch(c1, c2)
@@ -540,12 +863,12 @@ local function ToggleConfigFrame()
             UpdateSwatchSelection()
         end
 
-        CreateColorRow("Your Aggro:", -278, "playerColor")
-        CreateColorRow("Pet Aggro:", -306, "petColor")
+        CreateColorRow("Your Aggro:", -362, "playerColor")
+        CreateColorRow("Pet Aggro:", -390, "petColor")
 
         -- Intensity Slider
         local sliderLabel = configFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        sliderLabel:SetPoint("TOPLEFT", configFrame, "TOPLEFT", 18, -336)
+        sliderLabel:SetPoint("TOPLEFT", configFrame, "TOPLEFT", 18, -420)
         sliderLabel:SetText(string.format("Glow Intensity: %d%%", math.floor((DavesAggroDB.intensity or 0.85) * 100)))
 
         local ok, slider = pcall(CreateFrame, "Slider", "DavesAggroIntensitySlider", configFrame, "OptionsSliderTemplate")
@@ -622,6 +945,8 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         if arg1 == addonName then
             InitDB()
             EnsureUnitGlows()
+            RestoreThreatMeterPos()
+            UpdateThreatMeter()
 
             if type(DavesMobileMenu_RegisterAddon) == "function" then
                 DavesMobileMenu_RegisterAddon("DavesAggro", "Dave's Aggro", 132090, ToggleConfigFrame)
@@ -631,6 +956,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         if not testState then
             ApplyVisualState(nil)
         end
+        UpdateThreatMeter()
     else
         RefreshThreat()
     end
@@ -644,6 +970,18 @@ SlashCmdList["DAVESAGGRO"] = function(msg)
         CycleTestPreview()
     elseif cmd == "off" then
         StopTestPreview()
+    elseif cmd == "meter" then
+        InitDB()
+        DavesAggroDB.showThreatMeter = not DavesAggroDB.showThreatMeter
+        UpdateThreatMeter()
+        print("|cff00ff00Dave's Aggro:|r Threat Meter " .. (DavesAggroDB.showThreatMeter and "shown." or "hidden."))
+    elseif cmd == "meter reset" then
+        InitDB()
+        DavesAggroDB.showThreatMeter = true
+        DavesAggroDB.meterPos = { point = "CENTER", relPoint = "CENTER", x = 0, y = -190 }
+        RestoreThreatMeterPos()
+        UpdateThreatMeter()
+        print("|cff00ff00Dave's Aggro:|r Threat Meter position reset.")
     else
         ToggleConfigFrame()
     end
