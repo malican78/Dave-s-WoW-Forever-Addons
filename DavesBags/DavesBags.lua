@@ -31,6 +31,8 @@ local HideItemCategoryMenu
 local ToggleFarmingGoalsWindow
 local UpdateFarmingGoals
 local PromptSetFarmingGoal
+local IsHudAmmoEnabled
+local ToggleHudAmmo
 
 -- Database Initialization
 DavesBagsDB = DavesBagsDB or {}
@@ -450,7 +452,7 @@ end)
 
 -- Actions Dropdown Menu Frame
 local bagActionsMenu = CreateFrame("Frame", nil, BagFrame)
-bagActionsMenu:SetSize(200, 214)
+bagActionsMenu:SetSize(200, 236)
 bagActionsMenu:SetPoint("TOPRIGHT", menuBtn, "BOTTOMRIGHT", 0, 0)
 bagActionsMenu:SetFrameStrata("FULLSCREEN_DIALOG")
 bagActionsMenu:SetToplevel(true)
@@ -542,8 +544,13 @@ local farmingGoalsBtn = CreateBagMenuItem(bagActionsMenu, -137, function()
     if ToggleFarmingGoalsWindow then ToggleFarmingGoalsWindow() end
 end)
 
+local hudAmmoToggleBtn = CreateBagMenuItem(bagActionsMenu, -159, function()
+    if ToggleHudAmmo then ToggleHudAmmo() end
+    UpdateBagActionsMenu()
+end)
+
 local bagOpacityLabel = bagActionsMenu:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-bagOpacityLabel:SetPoint("TOP", bagActionsMenu, "TOP", 0, -162)
+bagOpacityLabel:SetPoint("TOP", bagActionsMenu, "TOP", 0, -184)
 bagOpacityLabel:SetTextColor(0.12, 0.09, 0.05)
 bagOpacityLabel:SetText("Background Opacity: 100%")
 
@@ -562,7 +569,7 @@ if not okOpacitySlider or not bagOpacitySlider then
         })
     end
 end
-bagOpacitySlider:SetPoint("TOP", bagActionsMenu, "TOP", 0, -180)
+bagOpacitySlider:SetPoint("TOP", bagActionsMenu, "TOP", 0, -202)
 bagOpacitySlider:SetWidth(168)
 bagOpacitySlider:SetMinMaxValues(0, 1)
 bagOpacitySlider:SetValueStep(0.05)
@@ -611,6 +618,8 @@ function UpdateBagActionsMenu()
     widgetToggleBtn.text:SetText(widgetShown and "• Hide HUD Bar" or "• Show HUD Bar")
     manageCategoriesBtn.text:SetText("• Manage Categories...")
     farmingGoalsBtn.text:SetText("• Farming Goals")
+    local ammoOn = IsHudAmmoEnabled and IsHudAmmoEnabled()
+    hudAmmoToggleBtn.text:SetText(ammoOn and "|cff008800[x]|r Track Ammo on HUD" or "|cff888888[ ]|r Track Ammo on HUD")
 
     local alpha = (DavesBagsDB and DavesBagsDB.bgOpacity ~= nil) and DavesBagsDB.bgOpacity or 1.0
     bagOpacitySlider:SetValue(alpha)
@@ -2250,6 +2259,8 @@ local function HandleSlashCommands(msg)
         if ToggleBagWidget then ToggleBagWidget() end
     elseif msg == "goals" or msg == "goal" or msg == "farm" then
         if ToggleFarmingGoalsWindow then ToggleFarmingGoalsWindow() end
+    elseif msg == "ammo" then
+        if ToggleHudAmmo then ToggleHudAmmo() end
     elseif msg == "widget reset" then
         DavesBagsDB.widget = DavesBagsDB.widget or {}
         DavesBagsDB.widget.show = true
@@ -2832,10 +2843,9 @@ UpdateBagWidget = function()
         label = "Bag Space",
     })
 
-    -- 2. Ammo (Only for classes that can use bows/guns: Hunter always; Warrior/Rogue when carrying ammo)
+    -- 2. Ammo (Toggled on/off per character via Actions menu or /dbags ammo)
     local _, playerClass = UnitClass("player")
-    local usesAmmo = (playerClass == "HUNTER") or ((playerClass == "WARRIOR" or playerClass == "ROGUE") and metrics.ammoCount > 0)
-    if usesAmmo then
+    if IsHudAmmoEnabled and IsHudAmmoEnabled() then
         local ammoColor = "|cffffffff"
         if metrics.ammoCount < 50 then
             ammoColor = "|cffff4444"
@@ -2915,6 +2925,22 @@ UpdateBagWidget = function()
     local totalW = math.max(76, xOffset - WIDGET_GAP + WIDGET_PADDING + 12)
     WidgetFrame:SetSize(totalW, WIDGET_HEIGHT)
     WidgetFrame:Show()
+end
+
+IsHudAmmoEnabled = function()
+    EnsureWidgetDB()
+    DavesBagsDB.widget.showAmmoByChar = DavesBagsDB.widget.showAmmoByChar or {}
+    return DavesBagsDB.widget.showAmmoByChar[GetCharacterKey()] == true
+end
+
+ToggleHudAmmo = function()
+    EnsureWidgetDB()
+    DavesBagsDB.widget.showAmmoByChar = DavesBagsDB.widget.showAmmoByChar or {}
+    local key = GetCharacterKey()
+    local nextState = not (DavesBagsDB.widget.showAmmoByChar[key] == true)
+    DavesBagsDB.widget.showAmmoByChar[key] = nextState
+    if UpdateBagWidget then UpdateBagWidget() end
+    DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[Dave's Bags]|r HUD Ammo tracking: " .. (nextState and "|cff55ff55ON|r" or "|cffff5555OFF|r"))
 end
 
 ToggleBagWidget = function()

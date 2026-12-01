@@ -4,8 +4,7 @@
 ## Title: |cffffd100Dave's|r |cffffffffBags|r
 ## Notes: Lightweight unified single-window bag replacement with Bank Cache and HUD bar.
 ## Author: Dave
-## Version: 1.0.0
-## Version: 1.1.0
+## Version: 1.2.1
 ## X-License: MIT
 ## X-Category: Bags & Inventory
 ## X-ChangeLog: CHANGELOG.md
