@@ -1,0 +1,457 @@
+/* =========================================================
+   Dave's AddOns — Classic 2005 Vanilla WoW Dark Theme
+   ========================================================= */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: #0b0907;
+  background-image:
+    radial-gradient(ellipse at top center, #231910 0%, #120d09 45%, #090705 100%);
+  background-attachment: fixed;
+  color: #d8ccb8;
+  font-family: Verdana, Tahoma, Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+a {
+  color: #f3c24b;
+  text-decoration: none;
+}
+
+a:hover {
+  color: #ffe388;
+  text-decoration: underline;
+}
+
+/* Main Fixed-Width Classic Fansite Shell */
+.page-wrap {
+  max-width: 980px;
+  margin: 18px auto 36px;
+  padding: 0 12px;
+}
+
+/* Classic Beveled Bronze/Iron Frame */
+.wow-box {
+  background: #14110e;
+  border: 2px solid #5a4326;
+  box-shadow:
+    inset 0 0 0 1px #241b12,
+    inset 0 0 18px rgba(0, 0, 0, 0.75),
+    0 4px 14px rgba(0, 0, 0, 0.85);
+}
+
+.wow-box-header {
+  background: linear-gradient(180deg, #2c2014 0%, #1b130b 100%);
+  border-bottom: 1px solid #5a4326;
+  padding: 7px 12px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 15px;
+  font-weight: bold;
+  color: #ffd100;
+  text-shadow: 1px 1px 2px #000;
+  letter-spacing: 0.4px;
+}
+
+/* Top Site Banner */
+.site-banner {
+  background:
+    linear-gradient(180deg, rgba(36, 25, 14, 0.94) 0%, rgba(16, 12, 9, 0.98) 100%);
+  border: 2px solid #6e522e;
+  box-shadow:
+    inset 0 0 0 1px #2a1e12,
+    0 6px 18px rgba(0, 0, 0, 0.9);
+  padding: 20px 24px 16px;
+  margin-bottom: 12px;
+}
+
+.banner-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.site-title {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 32px;
+  font-weight: bold;
+  color: #ffd100;
+  text-shadow: 2px 2px 3px #000, 0 0 10px rgba(255, 190, 40, 0.2);
+  letter-spacing: 0.5px;
+}
+
+.site-title span {
+  color: #f1e6d2;
+}
+
+.site-tagline {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #b7a68a;
+}
+
+.client-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.client-tag {
+  background: #1c1610;
+  border: 1px solid #4d3920;
+  color: #cbb896;
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+/* Classic Top Navigation Bar */
+.nav-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(180deg, #271c12 0%, #17100a 100%);
+  border: 2px solid #5a4326;
+  margin-bottom: 14px;
+  padding: 4px 8px;
+  gap: 8px;
+}
+
+.nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.nav-links a {
+  display: inline-block;
+  padding: 5px 12px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 13px;
+  font-weight: bold;
+  color: #f0d79a;
+  border: 1px solid transparent;
+  text-shadow: 1px 1px 1px #000;
+}
+
+.nav-links a:hover {
+  background: #2f2215;
+  border-color: #6e522e;
+  color: #ffd100;
+  text-decoration: none;
+}
+
+/* Classic Blizzard Red/Gold Button */
+.wow-btn {
+  display: inline-block;
+  background: linear-gradient(180deg, #7d1510 0%, #580d0a 52%, #470a08 100%);
+  border: 1px solid #9e783d;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 215, 130, 0.35),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.6),
+    0 2px 4px rgba(0, 0, 0, 0.7);
+  color: #ffd100 !important;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  font-weight: bold;
+  padding: 6px 13px;
+  text-shadow: 1px 1px 1px #000;
+  cursor: pointer;
+  text-decoration: none !important;
+  white-space: nowrap;
+}
+
+.wow-btn:hover {
+  background: linear-gradient(180deg, #981c15 0%, #6d110d 52%, #550d0a 100%);
+  border-color: #cca257;
+  color: #fff0a8 !important;
+}
+
+.wow-btn-secondary {
+  background: linear-gradient(180deg, #2d2217 0%, #1d150e 100%);
+  border-color: #6b502d;
+  color: #e4d4b7 !important;
+}
+
+.wow-btn-secondary:hover {
+  background: linear-gradient(180deg, #3c2e1f 0%, #271c12 100%);
+  color: #ffd100 !important;
+}
+
+.wow-btn-disabled {
+  background: linear-gradient(180deg, #24211e 0%, #171513 100%);
+  border-color: #443c34;
+  color: #847a6e !important;
+  cursor: default;
+}
+
+.wow-btn-disabled:hover {
+  background: linear-gradient(180deg, #24211e 0%, #171513 100%);
+  border-color: #443c34;
+  color: #847a6e !important;
+}
+
+/* Classic 2-Column Layout (Sidebar + Main) */
+.layout-grid {
+  display: grid;
+  grid-template-columns: 245px 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.sidebar>.wow-box,
+.main-col>.wow-box {
+  margin-bottom: 14px;
+}
+
+.box-body {
+  padding: 12px;
+}
+
+/* Sidebar Donate Box */
+.donate-box p {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #cbbba1;
+}
+
+.donate-box .wow-btn {
+  width: 100%;
+  text-align: center;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.small-note {
+  font-size: 11px;
+  color: #8f8069;
+  margin-top: 8px !important;
+}
+
+/* Tavern Noticeboard / News */
+.news-item {
+  padding: 8px 0;
+  border-bottom: 1px solid #2b2117;
+}
+
+.news-item:first-child {
+  padding-top: 0;
+}
+
+.news-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.news-date {
+  font-size: 11px;
+  color: #9e8a6b;
+}
+
+.news-title {
+  font-weight: bold;
+  color: #f2d282;
+  margin: 2px 0 3px;
+  font-size: 12px;
+}
+
+.news-body {
+  margin: 0;
+  font-size: 11.5px;
+  color: #c2b49b;
+}
+
+/* Filter Row */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+  align-items: center;
+}
+
+.filter-btn {
+  background: #1c150f;
+  border: 1px solid #4c3922;
+  color: #c8b698;
+  font-family: Verdana, sans-serif;
+  font-size: 11px;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+
+.filter-btn:hover,
+.filter-btn.active {
+  background: #332415;
+  border-color: #a67f40;
+  color: #ffd100;
+}
+
+/* Addon List Cards (Classic WoW Tooltip Style) */
+.addon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.addon-entry {
+  background: #100d0a;
+  border: 1px solid #4c3921;
+  padding: 11px 12px;
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  gap: 12px;
+}
+
+.addon-entry:hover {
+  border-color: #846233;
+  background: #15110d;
+}
+
+.addon-icon-slot {
+  width: 56px;
+  height: 56px;
+  border: 2px solid #6b502c;
+  background: #1c150f;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.addon-icon-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.addon-icon-fallback {
+  font-family: Georgia, serif;
+  font-size: 20px;
+  font-weight: bold;
+  color: #ffd100;
+  text-shadow: 1px 1px 2px #000;
+}
+
+.addon-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.addon-name {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 16px;
+  font-weight: bold;
+  text-shadow: 1px 1px 1px #000;
+}
+
+/* Authentic WoW Item Quality Colors */
+.q-epic {
+  color: #c77dff;
+}
+
+.q-rare {
+  color: #4da6ff;
+}
+
+.q-uncommon {
+  color: #1eff00;
+}
+
+.q-common {
+  color: #ffffff;
+}
+
+.addon-meta {
+  font-size: 11px;
+  color: #9e8d72;
+}
+
+.addon-meta code {
+  background: #1f1811;
+  border: 1px solid #3c2d1c;
+  color: #ffd100;
+  padding: 1px 5px;
+  font-family: Consolas, monospace;
+  font-size: 11px;
+}
+
+.addon-summary {
+  margin: 0 0 6px;
+  color: #dfd3be;
+  font-size: 12.5px;
+}
+
+.addon-bullets {
+  margin: 0 0 9px;
+  padding-left: 16px;
+  color: #b5a68c;
+  font-size: 11.5px;
+}
+
+.addon-bullets li {
+  margin-bottom: 2px;
+}
+
+.addon-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Install Instructions */
+.install-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #cfc1a8;
+}
+
+.install-steps li {
+  margin-bottom: 6px;
+}
+
+.install-steps code {
+  background: #1e1710;
+  border: 1px solid #3f2f1c;
+  color: #ffd100;
+  padding: 1px 5px;
+  font-size: 11px;
+}
+
+/* Footer */
+.site-footer {
+  text-align: center;
+  font-size: 11px;
+  color: #7c6f5b;
+  padding: 12px 6px 0;
+  border-top: 1px solid #2b2116;
+  margin-top: 8px;
+}
+
+@media (max-width: 760px) {
+  .layout-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .site-title {
+    font-size: 25px;
+  }
+}
